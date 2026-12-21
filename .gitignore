@@ -22,3 +22,4 @@ output/
 .env
 .env.*
 private*
+preview/_tmp/

@@ -256,6 +256,7 @@
 #include <BLESecurity.h>       // v6.5 配对验证
 #include <miniz.h>            // 罪恶都市轮廓：仅接收地图时解压
 #include "BootAnimation.h"
+#include "AimaHomeSprite.h"
 #include "DragonRadar.h"
 int bootBrand = 0;
 String pendingBootAck;
@@ -1948,19 +1949,120 @@ int riderPrevF = -1, riderPrevZ = -2;
 bool catForce = false;                      // 首页刚重画：马上画一次
 
 // f = 第几帧；zph = 睡觉时 z 的动画帧（-1 = 不睡）
-void drawRider(int f, int zph) {
-  gfx->fillRect(RIDER_X0 - 4, RIDER_Y0 - 40, RIDER_W * RIDER_S + 8, RIDER_H * RIDER_S + 42, C_BLACK);
-  drawStatus();                             // v7.2 上面擦黑的那块盖住了蓝牙点和电量：马上补画（z 字母画在它上面）
-  for (int y = 0; y < RIDER_H; y++) {
-    const char *row = RIDER[f][y];
-    for (int x = 0; row[x] && x < RIDER_W; x++) {
-      uint16_t c = riderColor(row[x]);
-      if (c || row[x] == 'K') gfx->fillRect(RIDER_X0 + x * RIDER_S, RIDER_Y0 + y * RIDER_S, RIDER_S, RIDER_S, c ? c : 0x18C6);
+// ===== Aima home scene: original pixel person (left) + low-res Aima sprite (60x48 x3px) =====
+#define HA_OX 196
+#define HA_OY 46
+#define HA_SC 3
+#define HA_PX0 78
+#define HA_PY0 58
+static const float HA_X0 = 73.0f, HA_Y0 = 7.0f;
+static const float HA_SX = 1990.0f / AimaHomeSprite::W, HA_SY = 1588.0f / AimaHomeSprite::H;
+struct HaWheel { float cx, cy, rx, ry, rim; int spokes, tread; };
+static const HaWheel HA_WHEELS[2] = {
+  {358, 1332, 196, 222, 0.60f, 6, 14},
+  {1435, 1328, 172, 194, 0.62f, 5, 12}
+};
+inline bool haMask(const uint8_t *m, int idx) { return (m[idx >> 3] >> (idx & 7)) & 1; }
+inline float haFrac(float x) { return x - floorf(x); }
+inline uint16_t haWheelColor(int gy, int gx, int wi, float theta) {
+  const HaWheel &w = HA_WHEELS[wi];
+  float px = HA_X0 + (gx + 0.5f) * HA_SX, py = HA_Y0 + (gy + 0.5f) * HA_SY;
+  float u = (px - w.cx) / w.rx, v = (py - w.cy) / w.ry;
+  float dd = sqrtf(u * u + v * v);
+  uint8_t idx;
+  if (dd > w.rim) {
+    idx = 17; // tire
+    if (dd > 0.88f) {
+      float aa = atan2f(v, u) - theta;
+      float fr = haFrac((aa + 3.14159265f) / 6.2831853f * w.tread);
+      if (fr < 0.42f) idx = 18; // tireHi
+    }
+  } else if (dd > w.rim * 0.80f) idx = 13; // chrome
+  else {
+    float ang = atan2f(v, u) - theta;
+    float step = 6.2831853f / w.spokes;
+    float m = ang + 3.14159265f;
+    float mm = m - step * floorf(m / step);
+    float fr = fabsf(mm - step * 0.5f) / (step * 0.5f);
+    if (fr < 0.34f && dd > 0.16f) idx = 14; // chromeHi
+    else if (dd > 0.14f) idx = 19; // dark
+    else idx = 13; // chrome hub
+  }
+  return AimaSprite::Palette[idx];
+}
+inline void haSoftSmoke(uint16_t *fb, uint32_t ms, float strength) {
+  struct Em { float x, y, unit; };
+  const Em ems[2] = { {HA_OX + 41.2f * HA_SC, HA_OY + 45.9f * HA_SC, 0.80f},
+                      {HA_OX + 8.6f * HA_SC, HA_OY + 46.8f * HA_SC, 0.74f} };
+  const uint16_t colHi = AimaAnimation::rgb565(0xF2F7FB), colLo = AimaAnimation::rgb565(0xC9D2DA);
+  const uint32_t T = 1500; const int N = 6;
+  for (int e = 0; e < 2; ++e) {
+    for (int i = 0; i < N; ++i) {
+      float p = haFrac((float)ms / T + (float)i / N + e * 0.37f);
+      float rise = powf(p, 1.15f);
+      float unit = ems[e].unit;
+      float wob = sinf(ms * 0.004f + i * 2.1f) * (2 + 3 * p);
+      float x = ems[e].x + (4 + 36 * p) * unit + wob * unit;
+      float y = ems[e].y - (2 + 26 * rise) * unit;
+      float r = (4.2f + 14.0f * powf(p, 1.05f)) * unit;
+      float a = 0.46f * strength * sinf(3.14159265f * fminf(1.0f, p * 1.02f)) * (p < 0.1f ? p / 0.1f : 1);
+      uint16_t col = p < 0.35f ? colHi : colLo;
+      AimaAnimation::softCircle(fb, x, y, r, col, a, 1.7f);
+      AimaAnimation::softCircle(fb, x - r * 0.18f, y - r * 0.18f, r * 0.55f, colHi, a * 0.5f, 1.9f);
     }
   }
-  if (zph >= 0) {                           // 三个 z 从她头顶往右上方飘
+}
+
+void drawRider(int f, int zph) {
+  gfx->fillRect(70, 18, 322, 180, C_BLACK);
+  drawStatus();                             // 上面擦黑的那块盖住了蓝牙点和电量：马上补画（z 字母画在它上面）
+  // original pixel person (columns 0..19 of the RIDER sprite, unchanged artwork)
+  for (int y = 0; y < RIDER_H; y++) {
+    const char *row = RIDER[f][y];
+    for (int x = 0; x < 20 && row[x]; x++) {
+      uint16_t c = riderColor(row[x]);
+      if (c || row[x] == 'K') gfx->fillRect(HA_PX0 + x * RIDER_S, HA_PY0 + y * RIDER_S, RIDER_S, RIDER_S, c ? c : 0x18C6);
+    }
+  }
+  // Aima Q5 Pro pixel sprite beside the person (ready: normal/fast; no-link: dim/slow)
+  uint16_t *fb = gfx->getFramebuffer();
+  if (fb) {
+    uint32_t now = millis();
+    bool ready = (waitSt == WAIT_READY);
+    float dim = ready ? 1.0f : 0.86f;
+    float revs = ready ? 1.15f : 0.45f;
+    float smokeStr = ready ? 1.0f : 0.72f;
+    float theta = (now / 1000.0f) * revs * 6.2831853f;
+    float thetaR = theta * 1.08f;
+    for (int gy = 0; gy < AimaHomeSprite::H; ++gy) {
+      for (int gx = 0; gx < AimaHomeSprite::W; ++gx) {
+        int idx = gy * AimaHomeSprite::W + gx;
+        bool isF = haMask(AimaHomeSprite::MaskFront, idx);
+        bool isR = !isF && haMask(AimaHomeSprite::MaskRear, idx);
+        uint16_t c;
+        if (isF) c = haWheelColor(gy, gx, 0, theta);
+        else if (isR) c = haWheelColor(gy, gx, 1, thetaR);
+        else {
+          uint8_t v = AimaHomeSprite::Rows[idx];
+          if (v == 255) continue;
+          c = AimaSprite::Palette[v];
+        }
+        if (dim != 1.0f) c = AimaAnimation::dim565(c, dim);
+        int x0 = HA_OX + gx * HA_SC, y0 = HA_OY + gy * HA_SC;
+        for (int dy = 0; dy < HA_SC; ++dy) {
+          int sy = y0 + dy; if (sy < 0 || sy >= 466) continue;
+          for (int dx = 0; dx < HA_SC; ++dx) {
+            int sx = x0 + dx; if (sx < 0 || sx >= 466) continue;
+            fb[sy * 466 + sx] = c;
+          }
+        }
+      }
+    }
+    haSoftSmoke(fb, now, smokeStr);
+  }
+  if (zph >= 0) {                           // 三个 z 从小人头顶往右上方飘
     for (int k = 0; k <= zph; k++)
-      printCentered("z", CX + 4 + k * 13, RIDER_Y0 + 2 - k * 13, 2 + (k > 0 ? 1 : 0), k == zph ? C_CYAN : C_GREY);
+      printCentered("z", HA_PX0 + 88 + k * 13, HA_PY0 + 2 - k * 13, 2 + (k > 0 ? 1 : 0), k == zph ? C_CYAN : C_GREY);
   }
 }
 
@@ -1969,7 +2071,7 @@ void animateCat() {
   if (!onWaitScreen || sliding) return;
   static unsigned long last = 0;
   unsigned long now = millis();
-  if (!catForce && now - last < 100) return;
+  if (!catForce && now - last < 60) return;
   catForce = false;
   last = now;
   int f, zph = -1;
@@ -1984,7 +2086,6 @@ void animateCat() {
   } else {
     f = t;
   }
-  if (f == riderPrevF && zph == riderPrevZ) return;
   riderPrevF = f; riderPrevZ = zph;
   drawRider(f, zph);
   needFlush = true;
@@ -9095,7 +9196,7 @@ void setup() {
 
   if (bootBrand != BootAnimation::Off && gfx->getFramebuffer()) {
     uint32_t bootAt = millis();
-    while (millis() - bootAt < BootAnimation::Duration) {
+    while (millis() - bootAt < BootAnimation::duration(bootBrand)) {
       uint32_t frameAt = millis();
       BootAnimation::render(gfx->getFramebuffer(), frameAt - bootAt, bootBrand);
       flushSync();

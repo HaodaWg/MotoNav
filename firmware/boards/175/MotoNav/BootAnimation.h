@@ -5,6 +5,7 @@
 #include <math.h>
 #include <string.h>
 #include "BrandLogos.h"
+#include "AimaAnimation.h"
 
 namespace BootAnimation {
 static const int Size = 466;
@@ -20,6 +21,10 @@ static const Brand Brands[] = {
 };
 static const int Count = sizeof(Brands) / sizeof(Brands[0]);
 static const int Off = Count;
+// Replace the original APRILIA entry (id 10) with the Aima Q5 Pro pixel animation.
+// No app changes needed: selecting "阿普利亚 Aprilia" in the existing app plays the Aima animation.
+static constexpr int AimaId = 10;
+inline uint32_t duration(int id) { return id == AimaId ? AimaAnimation::Duration : Duration; }
 inline constexpr int valid(int id) { return id >= 0 && id <= Off ? id : 0; }
 inline constexpr int parse(const char *s) {
   if (!s || !*s) return -1;
@@ -157,6 +162,7 @@ inline void render(uint16_t *fb,uint32_t ms,int id) {
   memset(fb,0,Size*Size*sizeof(uint16_t));
   id=valid(id);
   if(id==Off) return;
+  if(id==AimaId) { AimaAnimation::render(fb,ms); return; }
   Painter p(fb);
   uint32_t color=Brands[id].color;
   float intro=ease(ms/420.f), fade=1-ease((ms-1670.f)/230.f);
