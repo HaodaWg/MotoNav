@@ -27,6 +27,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import kotlin.math.roundToInt
 
 /**
  * MotoNav 手机 App
@@ -149,8 +150,11 @@ import androidx.appcompat.app.AppCompatActivity
  *   v8.2  界面整理：首页顶部一张状态卡（圆屏名字、电量、配对提示，导航 / 巡航中多一行）；巡航改成一行；
  *         设置分成「圆屏显示 / 导航语音 / 圆屏设置 / 地图 Key」四组，可折叠，收起时显示一行当前设置；
  *         调试信息、测试按钮、屏幕速度、地图来源、帧率等挪进「开发者选项」，默认隐藏（连点 5 下版本号打开）
+ *   v8.4  骑行记录：只在连接圆屏时用手机定位自动记录骑行轨迹（移动 20 秒自动开始，停稳 5 分钟自动保存）；
+ *         首页「骑行记录」卡片（开关、实时状态、轨迹历史、结束并保存）；历史列表 + 高德地图轨迹回放 + 导出分享 GPX；
+ *         圆屏显示录制标记和本次里程/时长（配合固件 v7.8.12）
  */
-const val APP_VERSION = "v8.3.19"
+const val APP_VERSION = "v8.4.0"
 
 class MainActivity : AppCompatActivity() {
     // ---------------- 配色（罪恶都市夜景：深紫黑底、霓虹粉、青色） ----------------
@@ -201,6 +205,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(statusCard())
         root.addView(searchCard())                     // v6.3 搜索目的地直接放在首页
         root.addView(cruiseCard())
+        root.addView(recordCard())                     // v8.4 骑行轨迹自动记录
         root.addView(sectionTitle("设置"))
         root.addView(section("map", "🗺", "圆屏显示", { mapSummary() }) { mapSection(it) })
         root.addView(section("voice", "🔊", "导航语音", { voiceSummary() }) { voiceSection(it) })   // v3.8
@@ -498,6 +503,62 @@ class MainActivity : AppCompatActivity() {
             (cruise.background as? GradientDrawable)?.setColor(if (on) Color.parseColor("#2A7F88") else Color.parseColor("#36B8C6"))
         }
         return wrapMargin(card)
+    }
+
+    /** v8.4 骑行记录：只在连接圆屏时用手机定位；移动自动开始，停稳 5 分钟自动保存 */
+    private fun recordCard(): View {
+        val card = card()
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(label("骑行记录", 16f, TEXT, bold = true))
+        col.addView(label("连上圆屏后自动记录：移动 20 秒开始，停稳 5 分钟保存；断开或退出即停止定位", 12f, SUB).apply { setPadding(0, dp(2), 0, 0) })
+        row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(toggle({ TrackStore.autoEnabled(this@MainActivity) }, {
+            TrackRecorder.setEnabled(this@MainActivity, it)
+        }))
+        card.addView(row)
+        val status = label("", 13f, CYAN, bold = true).apply { setPadding(0, dp(8), 0, 0) }
+        card.addView(status)
+        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0) }
+        val hist = pillButton("轨迹历史", PURPLE) {
+            startActivity(Intent(this@MainActivity, TrackHistoryActivity::class.java))
+        }
+        val stop = pillButton("结束并保存", Color.parseColor("#D6455A")) {
+            TrackRecorder.stopNow()
+            toast("已结束并保存本次骑行")
+        }
+        btnRow.addView(hist, LinearLayout.LayoutParams(0, dp(40), 1f))
+        btnRow.addView(stop, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(8) })
+        card.addView(btnRow)
+        refreshers += {
+            val perm = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val rec = TrackRecorder.isRecording
+            val text: String
+            val color: Int
+            when {
+                !TrackStore.autoEnabled(this@MainActivity) -> { text = "自动记录已关闭"; color = SUB }
+                !NavService.running || !TrackRecorder.inited -> { text = "后台服务未运行（授予权限后自动启动）"; color = SUB }
+                !perm -> { text = "缺少定位权限，请点上面「授予权限」"; color = AMBER }
+                rec -> {
+                    text = "● 记录中 · ${NavStyle.distText(TrackRecorder.meters.roundToInt())} · ${recordClock(TrackRecorder.elapsedSec)}"
+                    color = PINK
+                }
+                TrackRecorder.isArming -> { text = "检测到移动，准备记录…"; color = CYAN }
+                !TrackRecorder.linkOk -> { text = "等待连接圆屏（只在连接圆屏时使用手机定位）"; color = SUB }
+                !TrackRecorder.providerOn -> { text = "请打开手机定位（GPS）"; color = AMBER }
+                else -> { text = "已连接 · 等待出发（骑起来自动开始）"; color = GREEN }
+            }
+            status.text = text
+            status.setTextColor(color)
+            stop.visibility = if (rec) View.VISIBLE else View.GONE
+        }
+        return wrapMargin(card)
+    }
+
+    private fun recordClock(sec: Long): String {
+        val s = sec.coerceAtLeast(0L)
+        return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60)
+        else "%02d:%02d".format(s / 60, s % 60)
     }
 
     /** v8.2 状态卡片：圆屏连没连上（大字）、电量、配对提示；导航 / 巡航中多一行；小地图出问题才提示 */

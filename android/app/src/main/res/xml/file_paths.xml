@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v8.4 骑行轨迹导出的 GPX 文件放在 cacheDir/exports/，通过 FileProvider 分享 -->
+<paths>
+    <cache-path name="exports" path="exports/" />
+</paths>

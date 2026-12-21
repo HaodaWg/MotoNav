@@ -230,7 +230,7 @@
 //   U,1                   v6.5 这台手机通过了配对验证（连上后发 3 次）
 //   V,电量,充电,USB,mV    v6.8 圆屏电池（电量 -1 = 没接电池）
 
-#define FW_VERSION "v7.8.11-185B"
+#define FW_VERSION "v7.8.12-185B"
 
 // 调试时想在串口监视器里看到每条收到的文字指令，把 0 改成 1
 #define DEBUG_SERIAL 0
@@ -1928,6 +1928,8 @@ void drawPageDots() {
   }
 }
 
+void drawRecStatus(bool mapMode);   // v8.4 定义在后面（要用到 pairOn/callOn/fxOn）
+
 void drawWaiting(int st) {
   waitSt = st;
   if (sliding) return;                                                 // v5.5 正在滑动：滑完再画
@@ -1951,6 +1953,7 @@ void drawWaiting(int st) {
   printCentered(String("fw ") + FW_VERSION + "  " + String(qspiMHz) + "MHz", CX, 360, 2, C_GREY);
   drawStatus();
   drawPageDots();
+  drawRecStatus(false);
   needFlush = true;
 }
 
@@ -2151,6 +2154,74 @@ void drawArriveFx(unsigned long t) {
 bool callOn = false;
 String callNum = "";
 unsigned long callAt = 0, callSeenAt = 0;
+
+// ===== v8.4 骑行记录提示（配合手机 App v8.4 的 "#REC,on,秒,米" / "#RECEND,秒,米,最高"）=====
+// 等待页 / 箭头导航页：底部信息与页码点之间画一条 "REC 12.3km 01:23"（结束摘要 5 秒 "END ..."）
+// 小地图页：底部有行程行/巡航标记，改画在左上角空档（两行小字）
+bool recOn = false;
+uint32_t recSec = 0, recMeters = 0, recEndSec = 0, recEndMeters = 0;
+unsigned long recEndAt = 0;
+bool recShown = false, recShownMap = false, recCacheValid = false, recCacheSummary = false;
+char recHead[16] = {0}, recTime[16] = {0}, recLine[28] = {0};
+
+void drawRecStatus(bool mapMode);
+
+void recErase() {
+  if (!recShown) return;
+  if (recShownMap) gfx->fillRoundRect(70, 68, 84, 23, 8, C_BLACK);
+  else gfx->fillRoundRect(CX - 132, 398, 264, 23, 9, C_BLACK);
+  recShown = false;
+}
+
+void recRefresh() {
+  if (page != 0) return;
+  if (inNav) { navDirty = true; return; }
+  if (onWaitScreen && !sliding && !pairOn && !callOn && !fxOn) {
+    drawRecStatus(false);
+    needFlush = true;
+  }
+}
+
+void drawRecStatus(bool mapMode) {
+  bool live = recOn;
+  bool summary = !live && recEndAt != 0;
+  if (page != 0 || pairOn || callOn || fxOn || sliding) { recShown = false; return; }
+  if (!live && !summary) { recErase(); return; }
+  if (recShown && recShownMap != mapMode) recErase();
+  if (!recCacheValid || recCacheSummary != summary) {
+    uint32_t sec = summary ? recEndSec : recSec;
+    uint32_t m = summary ? recEndMeters : recMeters;
+    char dist[12];
+    if (m < 1000) snprintf(dist, sizeof(dist), "%lum", (unsigned long)m);
+    else if (m < 100000) snprintf(dist, sizeof(dist), "%lu.%lukm", (unsigned long)(m / 1000), (unsigned long)((m % 1000) / 100));
+    else snprintf(dist, sizeof(dist), "%lukm", (unsigned long)(m / 1000));
+    char tm[12];
+    if (sec >= 3600) snprintf(tm, sizeof(tm), "%lu:%02lu:%02lu", (unsigned long)(sec / 3600), (unsigned long)((sec % 3600) / 60), (unsigned long)(sec % 60));
+    else snprintf(tm, sizeof(tm), "%02lu:%02lu", (unsigned long)(sec / 60), (unsigned long)(sec % 60));
+    snprintf(recHead, sizeof(recHead), "%s %s", summary ? "END" : "REC", dist);
+    snprintf(recTime, sizeof(recTime), "%s", tm);
+    snprintf(recLine, sizeof(recLine), "%s %s", recHead, recTime);
+    recCacheSummary = summary;
+    recCacheValid = true;
+  }
+  uint16_t col = summary ? C_CYAN : C_WHITE;
+  if (mapMode) {
+    gfx->fillRoundRect(70, 68, 84, 23, 8, C_BLACK);
+    if (!summary) aaDisc(80.0f, 79.5f, 3.5f, C_RED);
+    gfx->setTextSize(1);
+    gfx->setTextColor(col);
+    gfx->setCursor(87, 70);
+    gfx->print(recHead);
+    gfx->setCursor(87, 80);
+    gfx->print(recTime);
+  } else {
+    gfx->fillRoundRect(CX - 132, 398, 264, 23, 9, C_BLACK);
+    if (!summary) aaDisc(CX - 123.0f, 409.5f, 4, C_RED);
+    printCentered(String(recLine), CX + (summary ? 0 : 6), 402, 2, col);
+  }
+  recShown = true;
+  recShownMap = mapMode;
+}
 
 // v5.2 触屏接电话：按住任意位置 HOLD_MS 毫秒 → 发 "T,A" 给手机（v6.9 800 → 200）
 #define HOLD_MS 200
@@ -8537,6 +8608,7 @@ void drawMapFrame() {
   drawBattery(CX - 16, 18, true);                         // v6.8 电量（车速上方）；v7.2 带黑底
   profMark(10);
   // v2.9 小地图里不画顶部的蓝牙小圆点（会和 N 标记重叠；能收到地图就说明连着）
+  drawRecStatus(true);
   needFlush = true;
   mapFrames++;
   mapDrawMsAcc += millis() - t;
@@ -8592,6 +8664,7 @@ void drawNavFrame() {
     drawStatus();
     drawSpeedBlock(over);
     printCentered("CRUISE", CX, 300, 4, C_CYAN);
+    drawRecStatus(false);
     needFlush = true;
     return;
   }
@@ -8629,6 +8702,7 @@ void drawNavFrame() {
   drawTextImg(0, lanes ? ROAD_Y_LANE : ROAD_Y, 0xDD);
   drawTextImg(1, BOTTOM_Y, 0x99);                      // v1.7.3：常驻显示
   drawNavHints(128);                                    // v5.0
+  drawRecStatus(false);
   needFlush = true;
 }
 
@@ -8920,6 +8994,25 @@ void handleText(const String &m) {
     return;
   }
 
+  if (m.startsWith("#RECEND,")) {                        // v8.4 骑行结束摘要 "#RECEND,秒,米,最高km/h"
+    unsigned long s = 0, d = 0, mx = 0;
+    if (sscanf(m.c_str() + 8, "%lu,%lu,%lu", &s, &d, &mx) == 3) {
+      recEndSec = (uint32_t)s; recEndMeters = (uint32_t)d;
+      recEndAt = millis(); recCacheValid = false;
+      recRefresh();
+    }
+    return;
+  }
+  if (m.startsWith("#REC,")) {                           // v8.4 录制状态 "#REC,on,秒,米"
+    int on = 0; unsigned long s = 0, d = 0;
+    if (sscanf(m.c_str() + 5, "%d,%lu,%lu", &on, &s, &d) == 3) {
+      recOn = on != 0; recSec = (uint32_t)s; recMeters = (uint32_t)d;
+      recCacheValid = false;
+      if (recOn) recEndAt = 0;
+      recRefresh();
+    }
+    return;
+  }
   if (m.startsWith("#O")) {                              // v7.1 行程统计 "#O米/分钟/最高车速"
     long a = -1; int b = -1, c = -1;
     if (sscanf(m.c_str() + 2, "%ld/%d/%d", &a, &b, &c) >= 2) { tripM = a; tripMin = b; tripMaxKmh = c; tripAt = millis(); }
@@ -9086,6 +9179,7 @@ void loop() {
       drawWaiting(WAIT_READY);
     } else {
       bool wasNav = inNav;
+      recOn = false; recSec = recMeters = 0; recEndAt = 0; recShown = false; recCacheValid = false;
       resetNavState();
       staleShown = false;
       drawWaiting(wasNav ? WAIT_LOST : WAIT_NOLINK);   // 导航途中断开 → 红色 LINK LOST
@@ -9186,6 +9280,13 @@ void loop() {
   if (inNav && navDirty && !fxOn && !callOn && !pairOn && page == 0 && !sliding) {
     drawNavFrame();
     navDirty = false;
+  }
+  if (recEndAt && millis() - recEndAt > 5000) {          // v8.4 结束摘要显示 5 秒
+    recEndAt = 0;
+    if (page == 0) {
+      if (inNav) navDirty = true;
+      else if (onWaitScreen && !sliding && !pairOn && !callOn && !fxOn) { drawRecStatus(false); needFlush = true; }
+    }
   }
 
   // 5. 导航中长时间收不到任何消息 → 数据中断提示

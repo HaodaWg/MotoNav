@@ -63,6 +63,27 @@
             android:windowSoftInputMode="adjustNothing|stateVisible"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|navigation" />
 
+        <!-- v8.4 骑行轨迹：历史列表 + 详情回放；GPX 导出分享用 FileProvider -->
+        <activity
+            android:name=".TrackHistoryActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|navigation" />
+        <activity
+            android:name=".TrackDetailActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|navigation" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.tracks"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- v4.4 接收高德 App 分享的路线（在高德里点 分享 → 选 MotoNav） -->
         <activity
             android:name=".ShareActivity"

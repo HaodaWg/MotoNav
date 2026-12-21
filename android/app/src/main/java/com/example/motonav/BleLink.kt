@@ -481,10 +481,12 @@ object BleLink {
         val k = keyOf(msg)
         synchronized(lock) {
             if (msg == "C") {
-                // 清屏：圆屏会清掉所有状态，这边也忘掉（亮度除外），重连后不再补发旧数据
+                // 清屏：圆屏会清掉所有状态，这边也忘掉（亮度、骑行记录状态除外），重连后不再补发旧数据
                 val b = lastState["#b"]
+                val rec = lastState["#REC"]
                 lastState.clear()
                 if (b != null) lastState["#b"] = b
+                if (rec != null) lastState["#REC"] = rec
                 lastImg.clear()
                 queue.removeAll { it.key != null && it.key.startsWith("B") }
             }

@@ -75,6 +75,7 @@ class NavService : Service() {
         Weather.init(this)                // v5.4 圆屏天气页
         AmapProbe.ensureReceiver(this)    // v3.5 高德探测：接收车机版广播
         NaviVoice.load(this)              // v3.8 导航语音
+        TrackRecorder.init(this)          // v8.4 骑行轨迹自动记录（只在连接圆屏时用定位）
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
@@ -82,6 +83,7 @@ class NavService : Service() {
     override fun onDestroy() {
         AmapCaptureHost.serviceStopped(this)
         running = false
+        TrackRecorder.shutdown()          // v8.4 保存当前轨迹并注销定位
         CallWatcher.stop()                // v5.0
         Brightness.stop()
         BleLink.stopAuto()
