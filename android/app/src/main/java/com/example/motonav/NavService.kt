@@ -76,6 +76,17 @@ class NavService : Service() {
         AmapProbe.ensureReceiver(this)    // v3.5 高德探测：接收车机版广播
         NaviVoice.load(this)              // v3.8 导航语音
         TrackRecorder.init(this)          // v8.4 骑行轨迹自动记录（只在连接圆屏时用定位）
+        TrackSync.init(this)              // v8.5.3 骑行轨迹云端备份（启动同步一次，之后每 5 分钟一次）
+        batteryHandler.postDelayed(batteryTick, 20_000)   // v8.5.6 圆屏低电量提醒（每 60 秒看一眼）
+    }
+
+    // v8.5.6 圆屏低电量定时检查
+    private val batteryHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val batteryTick = object : Runnable {
+        override fun run() {
+            BatteryAlert.tick(this@NavService)
+            batteryHandler.postDelayed(this, 60_000L)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
@@ -84,6 +95,8 @@ class NavService : Service() {
         AmapCaptureHost.serviceStopped(this)
         running = false
         TrackRecorder.shutdown()          // v8.4 保存当前轨迹并注销定位
+        TrackSync.shutdown()              // v8.5.3 停掉云端同步定时器
+        batteryHandler.removeCallbacksAndMessages(null)   // v8.5.6 停掉低电量检查
         CallWatcher.stop()                // v5.0
         Brightness.stop()
         BleLink.stopAuto()

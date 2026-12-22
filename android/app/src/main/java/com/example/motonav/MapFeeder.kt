@@ -66,8 +66,9 @@ object MapFeeder {
         private set
     const val THEME_SAT = 10
     const val THEME_DRAGON = MapStylePolicy.DRAGON_RADAR
+    const val THEME_NIGHTGTA = MapStylePolicy.NIGHT_GTA   // v8.5.5 午夜 GTA
     fun routeOnly() = !MapStylePolicy.usesBasemap(theme)
-    val THEME_ORDER = listOf(1, 2, 0, 3, 4, 5, 6, 7, 8, 9, 10, THEME_DRAGON)   // 列表里的顺序
+    val THEME_ORDER = listOf(1, 2, 0, 3, 4, 5, 6, 7, 8, 9, 10, THEME_DRAGON, THEME_NIGHTGTA)   // 列表里的顺序
     @Volatile var curve = false                                  // v5.9 弯道急缓上色
         private set
     private const val SAT_HALF = 700.0                           // v5.9 卫星图地图块半边长（米）
@@ -372,7 +373,8 @@ object MapFeeder {
 
     fun themeName(t: Int = theme) = when (t) {
         0 -> "原版"; 2 -> "GTA5"; 3 -> "赛博霓虹"; 4 -> "复古纸地图"; 5 -> "极简黑白"; 6 -> "蓝图"
-        7 -> "掌机像素"; 8 -> "雷达"; 9 -> "寻宝罗盘"; 10 -> "卫星图"; THEME_DRAGON -> "龙珠雷达"; else -> "罪恶都市"
+        7 -> "掌机像素"; 8 -> "雷达"; 9 -> "寻宝罗盘"; 10 -> "卫星图"; THEME_DRAGON -> "龙珠雷达"
+        THEME_NIGHTGTA -> "午夜 GTA"; else -> "罪恶都市"
     }
 
     fun themeDesc(t: Int = theme) = when (t) {
@@ -387,6 +389,7 @@ object MapFeeder {
         9 -> "六边形网格、罗盘刻度、目的地菱形脉冲"
         10 -> "天地图卫星照片（数据大，范围小一些）"
         THEME_DRAGON -> "绿色十字网格，无底图，仅导航路线；四星球标记终点（需固件7.8.10）"
+        THEME_NIGHTGTA -> "和 GTA5 白天一样的配色（深灰地面、浅灰道路、紫路线）；白天黑夜都不变暗，暗处也看得清（需固件7.8.14）"
         else -> "暖沙色街区、粉紫路线（默认）"
     }
 

@@ -64,6 +64,9 @@ object TrackRecorder {
     @Volatile var elapsedSec = 0L; private set
     @Volatile var meters = 0.0; private set
     @Volatile var hasPermission = false; private set
+    // v8.5.6 最近一次保存成功的轨迹（MainActivity 据此弹「本次骑行小结」）
+    @Volatile var lastSavedId = ""; private set
+    @Volatile var lastSavedAt = 0L; private set
 
     val isRecording: Boolean get() = state == State.RECORDING
     val isArming: Boolean get() = state == State.ARMING
@@ -515,6 +518,9 @@ object TrackRecorder {
         if (valid) {
             val s = TrackSummary(id, startTimeMs, startTimeMs + durMs, metersFinal, maxFinal, usePoints, false)
             try { TrackStore.addSummary(c, s) } catch (_: Exception) { }
+            TrackSync.requestUpload()                      // v8.5.3 存完自动传到云端（异步入队）
+            lastSavedId = id                               // v8.5.6 结束小结弹窗用
+            lastSavedAt = System.currentTimeMillis()
             if (BleLink.isConnected) {
                 BleLink.sendEvent("#RECEND,${durMs / 1000L},${metersFinal.roundToInt()},${maxFinal.roundToInt()}")
             }
@@ -523,7 +529,7 @@ object TrackRecorder {
                 try { ex.execute { try { TrackStore.prune(c) } catch (_: Exception) { } } } catch (_: Exception) { }
             }
         } else {
-            try { TrackStore.delete(c, id) } catch (_: Exception) { }
+            try { TrackStore.delete(c, id, tombstone = false) } catch (_: Exception) { }   // v8.5.3 无效轨迹不记删除记录
         }
         TrackStore.setActive(c, "")
         resetTrack()

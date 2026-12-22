@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- v8.4 骑行轨迹导出的 GPX 文件放在 cacheDir/exports/，通过 FileProvider 分享 -->
+<!-- v8.4 骑行轨迹导出的 GPX 文件放在 cacheDir/exports/，通过 FileProvider 分享；
+     v8.5 App 更新下载的安装包放在 cacheDir/updates/，通过 FileProvider 交给系统安装器 -->
 <paths>
     <cache-path name="exports" path="exports/" />
+    <cache-path name="updates" path="updates/" />
 </paths>

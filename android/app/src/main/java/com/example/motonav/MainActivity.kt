@@ -27,6 +27,9 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import java.io.File
+import java.util.Calendar
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
@@ -153,8 +156,50 @@ import kotlin.math.roundToInt
  *   v8.4  骑行记录：只在连接圆屏时用手机定位自动记录骑行轨迹（移动 20 秒自动开始，停稳 5 分钟自动保存）；
  *         首页「骑行记录」卡片（开关、实时状态、轨迹历史、结束并保存）；历史列表 + 高德地图轨迹回放 + 导出分享 GPX；
  *         圆屏显示录制标记和本次里程/时长（配合固件 v7.8.12）
+ *   v8.5  底栏三页：主页（logo、圆屏状态、巡航模式、长按退出、去哪儿；巡航移到去哪儿上面）/ 骑行记录（直接显示
+ *         轨迹列表，每条带缩略图，自动记录开关固定在页底）/ 设置（设置分组 + 出发前准备 + App 更新 + 开发者选项）；
+ *         修复骑行轨迹页标题与状态栏重叠；App 更新：从 GitHub Release 检查新版，下载 APK 调起系统安装
+ *   v8.5.1 设置页新增「骑行记录」卡片（自动记录开关从骑行记录页底移到这里）；主页「长按退出 MotoNav」
+ *         和上下卡片的间距改成一致（12dp）
+ *   v8.5.2 骑行记录页：顶部加「列表 / 统计」切换和连接状态小点（绿 = 已连上圆屏，红 = 等待连接）；
+ *         骑行里程柱状图（按日 / 月 / 年）；成就系统（12 个徽章，解锁后彩色渐变环）；
+ *         圆屏固件同步更新（v7.8.13：录制红点放大、距离/时间交替显示，配合 App v8.5.2）
+ *   v8.5.3 云端备份：骑行轨迹双向同步到 GitHub 私有仓库（设置页「云端备份（GitHub）」：仓库/分支/细粒度 PAT、
+ *         测试连接并保存、自动同步、立即同步、从云端恢复）；存完自动上传，启动和每 5 分钟自动拉取合并；
+ *         本地删除不删云端（tombstone），公开仓库拒绝同步
+ *   v8.5.4 成就新增 8 个：累计 5000 / 10000 / 20000 / 50000 公里、单次 10 / 20 / 50 公里、最高时速 40 km/h（共 20 个）
+ *   v8.5.5 地图新增风格「午夜 GTA」（#t,12：和 GTA5 白天同配色，白天黑夜都不变暗，需固件 v7.8.14）；
+ *         App 更新新增「查看更新记录」浮窗、缩小版本号和按钮间的空隙；设置页「骑行记录」改成可折叠分组
+ *   v8.5.6 轨迹详情加「速度曲线」（已回放部分变粉）；轨迹列表按月分组小标题；骑行结束弹小结（数据 + 新解锁成就）；
+ *         圆屏电量 ≤15% 且未充电时手机发系统通知；设置页「配置备份」导出 / 导入 JSON（不含 token）；
+ *         新增 GitHub Actions：推 v* 标签自动打包并发布 Release（App 内「检查更新」直接升级）
  */
-const val APP_VERSION = "v8.4.0"
+const val APP_VERSION = "v8.5.6"
+
+/** v8.5.5 「查看更新记录」浮窗用：每次版本的更新内容（新的在上面） */
+private val CHANGELOG: List<Pair<String, String>> = listOf(
+    "v8.5.6" to "轨迹详情新增加速度曲线（已回放部分变粉）；轨迹列表按月分组；骑行结束弹本次小结（里程/用时/均速/最高速）+ 新解锁成就提示；圆屏电量 ≤15% 且没在充电时手机发系统通知；设置页「配置备份」可导出/导入 JSON（key、语音、地图风格等，不含 token）；新增 GitHub Actions 自动发 Release（推 v8.5.6 标签即出安装包，App 内直接检查更新）",
+    "v8.5.5" to "地图新增风格「午夜 GTA」：和 GTA5 白天一样的配色（深灰地面、浅灰道路、紫路线），白天黑夜都不变暗（需圆屏固件 v7.8.14）；App 更新新增「查看更新记录」浮窗，并收紧版本号和按钮之间的空隙；设置页「骑行记录」改成可折叠分组，展开后才显示自动记录开关",
+    "v8.5.4" to "成就新增 8 个：累计 5000 / 10000 / 20000 / 50000 公里、单次 10 / 20 / 50 公里、最高时速 40 km/h（共 20 个徽章）",
+    "v8.5.3" to "云端备份：骑行轨迹双向同步到 GitHub 私有仓库（存完自动上传，启动和每 5 分钟自动拉取合并；本地删除不删云端，点「从云端恢复」可全部拉回；公开仓库拒绝同步）",
+    "v8.5.2" to "骑行记录页顶部加「列表 / 统计」切换和连接状态小点（绿 = 已连上圆屏，红 = 等待连接）；骑行里程柱状图（按日 / 月 / 年）；成就系统（徽章解锁后彩色渐变环）；圆屏固件 v7.8.13：录制红点放大、距离/时间交替显示",
+    "v8.5.1" to "设置页新增「骑行记录」卡片（自动记录开关从骑行记录页底移到这里）；主页「长按退出 MotoNav」和上下卡片的间距统一成 12dp",
+    "v8.5.0" to "底栏三页：主页（logo、圆屏状态、巡航模式、长按退出、去哪儿）/ 骑行记录（直接显示轨迹列表，每条带缩略图）/ 设置（设置分组 + 出发前准备 + App 更新 + 开发者选项）；修复骑行轨迹页标题与状态栏重叠；App 更新：从 GitHub Release 检查新版并安装",
+    "v8.4" to "骑行记录：只在连接圆屏时用手机定位自动记录骑行轨迹（移动 20 秒自动开始，停稳 5 分钟自动保存）；首页「骑行记录」卡片；历史列表 + 高德地图轨迹回放 + 导出分享 GPX；圆屏显示录制标记和本次里程/时长",
+    "v8.2" to "界面整理：首页顶部状态卡；巡航改成一行；设置分成「圆屏显示 / 导航语音 / 圆屏设置 / 地图 Key」四组可折叠；调试信息等挪进开发者选项（连点 5 下版本号打开）",
+    "v8.1" to "路程进度改成最外圈绿环（走过的变灰，转弯时让位给倒计时环）",
+    "v8.0" to "路程进度条开关（圆屏左边沿一条细弧，走了多少一目了然）",
+    "v7.9" to "到达特效：到达时把这趟的里程、用时、最高车速发给圆屏；到达途经点时圆屏放短特效",
+    "v7.8" to "认圆屏：首页显示连着的是哪块；App 优先连上次那块；圆屏设置里加「换一块」",
+    "v7.7" to "来电接听提示改成「按住圆屏 0.2 秒接听」",
+    "v7.6" to "首页圆屏状态显示圆屏电量，电量低于 15% 时状态点变黄",
+    "v7.5" to "修：卸载重装后来电显示悄悄失效；现在「授予权限」和打开 App 时都会一起要电话权限",
+    "v7.4" to "圆屏方向圆盘：只有按在圆盘上才转动，圆盘外面的空白处照常上下滑动页面",
+    "v7.3" to "修：换了签名后圆屏天气页出不来；天气失败时改用手机定位 + Open-Meteo 实况",
+    "v7.2" to "小地图卡片新增「预判」关 / 0.3 秒 / 0.6 秒；距离推算从每秒 5 次改成 10 次",
+    "v7.1" to "安装包瘦身：只打包 64 位手机的高德底层库，底层库压缩存放",
+    "v7.0" to "导航语音卡片新增「播报内容：详细 / 简洁」（高德的详细播报 / 简洁播报）"
+)
 
 class MainActivity : AppCompatActivity() {
     // ---------------- 配色（罪恶都市夜景：深紫黑底、霓虹粉、青色） ----------------
@@ -189,49 +234,72 @@ class MainActivity : AppCompatActivity() {
         Weather.init(this)                           // v5.4 天气
         Brightness.load(this)
         NaviVoice.load(this)                           // v3.8 导航语音设置
+        TrackSync.loadState(this)                      // v8.5.3 云端同步：上次同步时间/结果
+        savedShownAt = TrackRecorder.lastSavedAt       // v8.5.6 旧的上次保存不弹小结
 
         window.statusBarColor = BG
         window.navigationBarColor = BG
         supportActionBar?.hide()                       // 不要系统自带的标题栏
 
+        // v8.5 底栏三页：主页 / 骑行记录 / 设置
         val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(BG)
+        }
+        val pages = FrameLayout(this)
+        root.addView(pages, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        // 1. 主页：logo → 圆屏状态 → 长按退出 → 巡航模式 → 去哪儿
+        val homeRoot = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(20), dp(16), dp(28))
         }
+        homeRoot.addView(header())
+        homeRoot.addView(statusCard())
+        homeRoot.addView(exitButton())                 // v8.5.2 长按退出挪到巡航模式上面
+        homeRoot.addView(cruiseCard())
+        homeRoot.addView(searchCard())                 // v6.3 搜索目的地直接放在首页
+        addPage(pages, homeRoot)
 
-        // v8.2 首页：状态 → 去哪儿 → 巡航 → 设置（每组可以折叠，平时只看一行摘要）→ 开发者选项（默认隐藏）
-        root.addView(header())
-        root.addView(setupCard())
-        root.addView(statusCard())
-        root.addView(searchCard())                     // v6.3 搜索目的地直接放在首页
-        root.addView(cruiseCard())
-        root.addView(recordCard())                     // v8.4 骑行轨迹自动记录
-        root.addView(sectionTitle("设置"))
-        root.addView(section("map", "🗺", "圆屏显示", { mapSummary() }) { mapSection(it) })
-        root.addView(section("voice", "🔊", "导航语音", { voiceSummary() }) { voiceSection(it) })   // v3.8
-        root.addView(section("screen", "⌚", "圆屏设置", { screenSummary() }) { screenSection(it) })
-        root.addView(section("key", "🔑", "地图 Key", { keySummary() }, forceOpen = !Keys.allFilled(this)) { keySection(it) })   // v6.2
+        // 2. 骑行记录：直接显示轨迹列表，自动记录开关固定在页底
+        val recView = recordsPage()
+        pages.addView(recView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        pageViews.add(recView)
+
+        // 3. 设置：出发前准备 + 四个设置分组 + App 更新 + 开发者选项（默认隐藏）
+        val setRoot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(20), dp(16), dp(28))
+        }
+        setRoot.addView(pageTitle("设置"))
+        setRoot.addView(setupCard())
+        setRoot.addView(section("record", "🛵", "骑行记录", { recordSummary() }) { recordSection(it) })   // v8.5.5 可折叠，展开后才显示开关
+        setRoot.addView(section("map", "🗺", "圆屏显示", { mapSummary() }) { mapSection(it) })
+        setRoot.addView(section("voice", "🔊", "导航语音", { voiceSummary() }) { voiceSection(it) })   // v3.8
+        setRoot.addView(section("screen", "⌚", "圆屏设置", { screenSummary() }) { screenSection(it) })
+        setRoot.addView(section("key", "🔑", "地图 Key", { keySummary() }, forceOpen = !Keys.allFilled(this)) { keySection(it) })   // v6.2
+        setRoot.addView(section("cloud", "☁", "云端备份（GitHub）", { cloudSummary() }) { cloudSection(it) })   // v8.5.3
+        setRoot.addView(section("cfg", "💾", "配置备份", { "导出 / 导入 key、语音、地图风格等设置" }) { cfgSection(it) })   // v8.5.6
+        setRoot.addView(section("update", "⬆️", "App 更新", { "当前 $APP_VERSION · 从 GitHub Release 更新" }) { updateSection(it) })   // v8.5
         devWrap = section("dev", "🛠", "开发者选项", { "调试信息、测试按钮、屏幕速度、地图来源" }) { devSection(it) }.apply {
             visibility = if (uiPrefs.getBoolean("dev_mode", false)) View.VISIBLE else View.GONE
         }
-        root.addView(devWrap)
-        root.addView(exitButton())
+        setRoot.addView(devWrap)
+        addPage(pages, setRoot)
 
-        setContentView(ScrollView(this).apply {
-            setBackgroundColor(BG)
-            isFillViewport = true
-            addView(root)
-            // v3.6 新版安卓页面会延伸到状态栏和底部导航条后面：按它们的高度留出空白，滚动时内容不会钻到状态栏下面
-            clipToPadding = true
-            setOnApplyWindowInsetsListener { v, ins ->
-                @Suppress("DEPRECATION")
-                val top = if (Build.VERSION.SDK_INT >= 30) ins.getInsets(android.view.WindowInsets.Type.systemBars()).top else ins.systemWindowInsetTop
-                @Suppress("DEPRECATION")
-                val bottom = if (Build.VERSION.SDK_INT >= 30) ins.getInsets(android.view.WindowInsets.Type.systemBars()).bottom else ins.systemWindowInsetBottom
-                v.setPadding(0, top, 0, bottom)
-                ins
-            }
-        })
+        root.addView(bottomBar())
+
+        // v3.6 新版安卓页面会延伸到状态栏和底部导航条后面：按它们的高度留出空白，滚动时内容不会钻到状态栏下面
+        root.setOnApplyWindowInsetsListener { v, ins ->
+            @Suppress("DEPRECATION")
+            val top = if (Build.VERSION.SDK_INT >= 30) ins.getInsets(android.view.WindowInsets.Type.systemBars()).top else ins.systemWindowInsetTop
+            @Suppress("DEPRECATION")
+            val bottom = if (Build.VERSION.SDK_INT >= 30) ins.getInsets(android.view.WindowInsets.Type.systemBars()).bottom else ins.systemWindowInsetBottom
+            v.setPadding(0, top, 0, bottom)
+            ins
+        }
+        setContentView(root)
+        showTab(0)
 
         // 权限已经给过：打开 App 就自动启动后台服务并连接圆屏
         if (hasPermissions()) NavService.start(this)
@@ -505,54 +573,425 @@ class MainActivity : AppCompatActivity() {
         return wrapMargin(card)
     }
 
-    /** v8.4 骑行记录：只在连接圆屏时用手机定位；移动自动开始，停稳 5 分钟自动保存 */
-    private fun recordCard(): View {
-        val card = card()
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(label("骑行记录", 16f, TEXT, bold = true))
-        col.addView(label("连上圆屏后自动记录：移动 20 秒开始，停稳 5 分钟保存；断开或退出即停止定位", 12f, SUB).apply { setPadding(0, dp(2), 0, 0) })
-        row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(toggle({ TrackStore.autoEnabled(this@MainActivity) }, {
-            TrackRecorder.setEnabled(this@MainActivity, it)
-        }))
-        card.addView(row)
-        val status = label("", 13f, CYAN, bold = true).apply { setPadding(0, dp(8), 0, 0) }
-        card.addView(status)
-        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0) }
-        val hist = pillButton("轨迹历史", PURPLE) {
-            startActivity(Intent(this@MainActivity, TrackHistoryActivity::class.java))
+    // ================= v8.5 底栏三页：主页 / 骑行记录 / 设置 =================
+
+    private val pageViews = ArrayList<View>()
+    private val tabIcons = ArrayList<TextView>()
+    private val tabLabels = ArrayList<TextView>()
+    private var currentTab = 0
+    private lateinit var recordsBox: LinearLayout
+    private lateinit var statsBox: LinearLayout
+    private lateinit var recStatus: TextView
+    private lateinit var recDot: View
+    private lateinit var recFootWrap: View
+    private var recWasRecording = false
+    private var lastSyncSeen = -1L         // v8.5.3 云端同步有变化（lastSyncAt 变了）→ 刷新列表/统计
+    private var savedShownAt = 0L          // v8.5.6 已弹过小结的 lastSavedAt
+    private var statsOn = false            // v8.5.2 骑行记录页：false = 列表，true = 统计
+    private var statsPeriod = 0            // v8.5.2 统计周期：0 = 日，1 = 月，2 = 年
+
+    private fun pageTitle(t: String) = TextView(this).apply {
+        text = t
+        textSize = 22f
+        setTextColor(TEXT)
+        typeface = Typeface.DEFAULT_BOLD
+        setPadding(dp(2), 0, 0, dp(10))
+    }
+
+    /** 把页面内容包进 ScrollView 放进 content 区，并记下来供底栏切换 */
+    private fun addPage(pages: FrameLayout, content: View) {
+        val sv = ScrollView(this).apply {
+            setBackgroundColor(BG)
+            isFillViewport = true
+            addView(content)
+            clipToPadding = true
+        }
+        pages.addView(sv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        pageViews.add(sv)
+    }
+
+    /** 底栏：主页 / 骑行记录 / 设置 */
+    private fun bottomBar(): View {
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(CARD) }
+        wrap.addView(View(this).apply { setBackgroundColor(STROKE) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val specs = listOf("🏠" to "主页", "🛵" to "骑行记录", "⚙️" to "设置")
+        specs.forEachIndexed { i, spec ->
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(0, dp(8), 0, dp(8))
+            }
+            val icon = TextView(this).apply { text = spec.first; textSize = 20f; gravity = Gravity.CENTER; includeFontPadding = false }
+            val name = TextView(this).apply { text = spec.second; textSize = 11f; gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0) }
+            col.addView(icon)
+            col.addView(name)
+            col.setOnClickListener { showTab(i) }
+            row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            tabIcons.add(icon)
+            tabLabels.add(name)
+        }
+        wrap.addView(row)
+        return wrap
+    }
+
+    private fun showTab(i: Int) {
+        if (i !in pageViews.indices) return
+        currentTab = i
+        pageViews.forEachIndexed { idx, v -> v.visibility = if (idx == i) View.VISIBLE else View.GONE }
+        tabIcons.forEachIndexed { idx, v -> v.alpha = if (idx == i) 1f else 0.5f }
+        tabLabels.forEachIndexed { idx, v ->
+            v.setTextColor(if (idx == i) PINK else SUB)
+            v.typeface = if (idx == i) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        }
+        if (i == 1) {
+            if (statsOn) rebuildStats() else reloadRecords()
+        }
+    }
+
+    /** v8.5 骑行记录页；v8.5.2：顶部「列表 / 统计」切换 + 连接状态点（绿 = 已连上圆屏），底部只在录制中显示「结束并保存」 */
+    private fun recordsPage(): View {
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(20), dp(16), dp(16))
+        }
+        // 标题 + 列表/统计 切换
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isBaselineAligned = false
+            setPadding(0, 0, 0, dp(10))
+        }
+        head.addView(pageTitle("骑行记录").apply { setPadding(dp(2), dp(2), 0, 0) })
+        head.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))     // 弹簧：把切换按钮推到右边
+        val switcher = segmented(listOf(0 to "列表", 1 to "统计"), { if (statsOn) 1 else 0 }) {
+            statsOn = it != 0
+            applyRecordsView()
+        }
+        head.addView(switcher, LinearLayout.LayoutParams(dp(140), ViewGroup.LayoutParams.WRAP_CONTENT))
+        content.addView(head)
+
+        // 连接状态：小红点 / 小绿点（绿 = 已连上圆屏）
+        val statusRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(2), 0, dp(10)) }
+        recDot = View(this).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(SUB) } }
+        statusRow.addView(recDot, LinearLayout.LayoutParams(dp(10), dp(10)).apply { rightMargin = dp(8) })
+        recStatus = label("", 13f, SUB, bold = true)
+        statusRow.addView(recStatus, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        content.addView(statusRow)
+
+        recordsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(recordsBox)
+        statsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        content.addView(statsBox)
+
+        page.addView(ScrollView(this).apply {
+            setBackgroundColor(BG)
+            isFillViewport = true
+            addView(content)
+            clipToPadding = true
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        // 页底固定：只在录制中显示「结束并保存」（v8.5.1 开关移到设置页，v8.5.2 状态移到页面顶部）
+        val footWrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        footWrap.addView(View(this).apply { setBackgroundColor(STROKE) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(12))
+            setBackgroundColor(CARD)
         }
         val stop = pillButton("结束并保存", Color.parseColor("#D6455A")) {
             TrackRecorder.stopNow()
             toast("已结束并保存本次骑行")
         }
-        btnRow.addView(hist, LinearLayout.LayoutParams(0, dp(40), 1f))
-        btnRow.addView(stop, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(8) })
-        card.addView(btnRow)
+        footer.addView(stop, lpMatch().apply { height = dp(40) })
+        footWrap.addView(footer)
+        page.addView(footWrap)
+        recFootWrap = footWrap
+
         refreshers += {
             val perm = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
             val rec = TrackRecorder.isRecording
             val text: String
             val color: Int
+            val dotc: Int
             when {
-                !TrackStore.autoEnabled(this@MainActivity) -> { text = "自动记录已关闭"; color = SUB }
-                !NavService.running || !TrackRecorder.inited -> { text = "后台服务未运行（授予权限后自动启动）"; color = SUB }
-                !perm -> { text = "缺少定位权限，请点上面「授予权限」"; color = AMBER }
+                !TrackStore.autoEnabled(this@MainActivity) -> { text = "自动记录已关闭"; color = SUB; dotc = SUB }
+                !NavService.running || !TrackRecorder.inited -> { text = "后台服务未运行（授予权限后自动启动）"; color = SUB; dotc = SUB }
+                !perm -> { text = "缺少定位权限，请到「设置」页点「授予权限」"; color = AMBER; dotc = AMBER }
                 rec -> {
-                    text = "● 记录中 · ${NavStyle.distText(TrackRecorder.meters.roundToInt())} · ${recordClock(TrackRecorder.elapsedSec)}"
-                    color = PINK
+                    text = "记录中 · ${NavStyle.distText(TrackRecorder.meters.roundToInt())} · ${recordClock(TrackRecorder.elapsedSec)}"
+                    color = PINK; dotc = PINK
                 }
-                TrackRecorder.isArming -> { text = "检测到移动，准备记录…"; color = CYAN }
-                !TrackRecorder.linkOk -> { text = "等待连接圆屏（只在连接圆屏时使用手机定位）"; color = SUB }
-                !TrackRecorder.providerOn -> { text = "请打开手机定位（GPS）"; color = AMBER }
-                else -> { text = "已连接 · 等待出发（骑起来自动开始）"; color = GREEN }
+                TrackRecorder.isArming -> { text = "检测到移动，准备记录…"; color = CYAN; dotc = CYAN }
+                !TrackRecorder.linkOk -> { text = "等待连接圆屏"; color = SUB; dotc = RED }
+                !TrackRecorder.providerOn -> { text = "请打开手机定位（GPS）"; color = AMBER; dotc = AMBER }
+                else -> { text = "已连接 · 等待出发（骑起来自动开始）"; color = GREEN; dotc = GREEN }
             }
-            status.text = text
-            status.setTextColor(color)
-            stop.visibility = if (rec) View.VISIBLE else View.GONE
+            recStatus.text = text
+            recStatus.setTextColor(color)
+            (recDot.background as? GradientDrawable)?.setColor(dotc)
+            footWrap.visibility = if (rec) View.VISIBLE else View.GONE
+            if (recWasRecording && !rec) {
+                if (statsOn) rebuildStats() else reloadRecords()      // 刚刚结束并保存了一条：刷新
+            }
+            recWasRecording = rec
+            if (TrackSync.lastSyncAt != lastSyncSeen) {               // v8.5.3 云端同步完成（可能下载了新轨迹）：刷新
+                lastSyncSeen = TrackSync.lastSyncAt
+                if (statsOn) rebuildStats() else reloadRecords()
+            }
         }
-        return wrapMargin(card)
+        return page
+    }
+
+    private fun reloadRecords() {
+        if (!::recordsBox.isInitialized) return
+        TrackListUi.render(this, recordsBox) { reloadRecords() }
+    }
+
+    /** 骑行记录页：列表 / 统计 切换 */
+    private fun applyRecordsView() {
+        if (!::recordsBox.isInitialized) return
+        recordsBox.visibility = if (statsOn) View.GONE else View.VISIBLE
+        statsBox.visibility = if (statsOn) View.VISIBLE else View.GONE
+        if (statsOn) rebuildStats() else reloadRecords()
+    }
+
+    // ================= v8.5.2 骑行统计 + 成就 =================
+
+    private class Ach(val icon: String, val title: String, val desc: String, val unlocked: Boolean, val progress: String)
+
+    private fun rebuildStats() {
+        if (!::statsBox.isInitialized) return
+        statsBox.removeAllViews()
+        val list = TrackStore.listSummaries(this)
+
+        // 总览卡片
+        val totalM = list.sumOf { it.meters }
+        val totalSec = list.sumOf { it.durationSec }
+        val sumCard = card()
+        sumCard.addView(label("累计骑行", 15f, TEXT, bold = true))
+        sumCard.addView(label("${list.size} 次 · ${NavStyle.distText(totalM.roundToInt())} · ${NavStyle.durText(totalSec)}", 18f, CYAN, bold = true).apply {
+            setPadding(0, dp(6), 0, 0)
+        })
+        statsBox.addView(wrapMargin(sumCard))
+
+        // 里程柱状图卡片
+        val chartCard = card()
+        chartCard.addView(label("骑行里程（公里）", 15f, TEXT, bold = true))
+        chartCard.addView(segmented(listOf(0 to "日", 1 to "月", 2 to "年"), { statsPeriod }) {
+            statsPeriod = it
+            rebuildStats()
+        }, lpMatch(top = 10))
+        val buckets = statBuckets(list)
+        val maxV = buckets.maxOfOrNull { it.second } ?: 0.0
+        val chartH = dp(110)
+        val chart = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
+        for ((lab, v) in buckets) {
+            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+            col.addView(label(if (v > 0) "%.1f".format(v / 1000.0) else "", 9f, TEXT))
+            val bh = if (maxV <= 0.0 || v <= 0.0) dp(2) else max(dp(4), (v / maxV * chartH).toInt())
+            val bar = View(this).apply { background = NavStyle.round(this@MainActivity, if (v > 0.0) PINK else STROKE, 4f) }
+            col.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, bh).apply {
+                leftMargin = dp(2); rightMargin = dp(2); topMargin = dp(2)
+            })
+            col.addView(label(lab, 9f, SUB).apply { gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0) })
+            chart.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        chartCard.addView(chart, lpMatch(top = 12))
+        chartCard.addView(note(when (statsPeriod) {
+            0 -> "最近 14 天，每天骑行的里程"
+            1 -> "最近 12 个月，每个月的里程"
+            else -> "按年汇总的里程"
+        }))
+        statsBox.addView(wrapMargin(chartCard))
+
+        // 成就
+        val ach = computeAchievements(list)
+        val achCard = card()
+        achCard.addView(label("成就  ${ach.count { it.unlocked }}/${ach.size}", 15f, TEXT, bold = true))
+        var row: LinearLayout? = null
+        ach.forEachIndexed { i, a ->
+            if (i % 3 == 0) {
+                row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0) }
+                achCard.addView(row)
+            }
+            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+            val badge = BadgeView(this).apply { icon = a.icon; unlocked = a.unlocked }
+            col.addView(badge, LinearLayout.LayoutParams(dp(56), dp(56)))
+            col.addView(label(a.title, 12f, if (a.unlocked) TEXT else SUB, bold = a.unlocked).apply {
+                gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0)
+            })
+            col.addView(label(a.desc, 9f, SUB).apply { gravity = Gravity.CENTER; setPadding(0, dp(1), 0, 0) })
+            col.addView(label(if (a.unlocked) "已解锁" else a.progress, 9f, if (a.unlocked) PINK else SUB).apply {
+                gravity = Gravity.CENTER; setPadding(0, dp(1), 0, 0)
+            })
+            row!!.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        statsBox.addView(wrapMargin(achCard))
+    }
+
+    /** 按当前统计周期（日 / 月 / 年）把里程分桶：返回 (标签, 米) 列表 */
+    private fun statBuckets(list: List<TrackSummary>): List<Pair<String, Double>> {
+        val out = ArrayList<Pair<String, Double>>()
+        val cal = Calendar.getInstance()
+        fun startOfDay(ms: Long): Long {
+            cal.timeInMillis = ms
+            cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0); cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
+            return cal.timeInMillis
+        }
+        when (statsPeriod) {
+            0 -> {   // 最近 14 天（每天一根）
+                val today = startOfDay(System.currentTimeMillis())
+                for (i in 13 downTo 0) {
+                    val c = Calendar.getInstance()
+                    c.timeInMillis = today
+                    c.add(Calendar.DAY_OF_YEAR, -i)
+                    val key = startOfDay(c.timeInMillis)
+                    var m = 0.0
+                    for (s in list) if (startOfDay(s.start) == key) m += s.meters
+                    out.add("${c.get(Calendar.DAY_OF_MONTH)}" to m)
+                }
+            }
+            1 -> {   // 最近 12 个月（每月一根）
+                val now = Calendar.getInstance()
+                for (i in 11 downTo 0) {
+                    val c = Calendar.getInstance()
+                    c.timeInMillis = now.timeInMillis
+                    c.set(Calendar.DAY_OF_MONTH, 1)
+                    c.add(Calendar.MONTH, -i)
+                    val y = c.get(Calendar.YEAR)
+                    val mo = c.get(Calendar.MONTH)
+                    var m = 0.0
+                    for (s in list) {
+                        cal.timeInMillis = s.start
+                        if (cal.get(Calendar.YEAR) == y && cal.get(Calendar.MONTH) == mo) m += s.meters
+                    }
+                    out.add("${mo + 1}" to m)
+                }
+            }
+            else -> { // 按年
+                val curY = Calendar.getInstance().get(Calendar.YEAR)
+                var minY = curY
+                for (s in list) {
+                    cal.timeInMillis = s.start
+                    val y = cal.get(Calendar.YEAR)
+                    if (y < minY) minY = y
+                }
+                for (y in minY..curY) {
+                    var m = 0.0
+                    for (s in list) {
+                        cal.timeInMillis = s.start
+                        if (cal.get(Calendar.YEAR) == y) m += s.meters
+                    }
+                    out.add("$y" to m)
+                }
+            }
+        }
+        return out
+    }
+
+    /** 根据全部骑行记录算成就 */
+    private fun computeAchievements(list: List<TrackSummary>): List<Ach> {
+        val count = list.size
+        val totalM = list.sumOf { it.meters }
+        val totalSec = list.sumOf { it.durationSec }.toLong()
+        val maxSingle = list.maxOfOrNull { it.meters } ?: 0.0
+        val maxKmh = list.maxOfOrNull { it.maxKmh.toDouble() } ?: 0.0
+        val cal = Calendar.getInstance()
+        val monthCnt = HashMap<Int, Int>()
+        val dayCnt = HashMap<Int, Int>()
+        for (s in list) {
+            cal.timeInMillis = s.start
+            val mk = cal.get(Calendar.YEAR) * 12 + cal.get(Calendar.MONTH)
+            monthCnt[mk] = (monthCnt[mk] ?: 0) + 1
+            cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0); cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
+            val dk = (cal.timeInMillis / 86400000L).toInt()
+            dayCnt[dk] = (dayCnt[dk] ?: 0) + 1
+        }
+        val maxMonth = monthCnt.values.maxOrNull() ?: 0
+        var streak = 0
+        var run = 0
+        var prev = Int.MIN_VALUE
+        for (d in dayCnt.keys.sorted()) {
+            run = if (d == prev + 1) run + 1 else 1
+            prev = d
+            if (run > streak) streak = run
+        }
+        fun km(m: Double) = "%.1f".format(m / 1000.0)
+        return listOf(
+            Ach("🚀", "初次出发", "完成第 1 次骑行", count >= 1, "$count/1 次"),
+            Ach("🌱", "短途热身", "累计 50 公里", totalM >= 50000, "${km(totalM)}/50"),
+            Ach("🏅", "百公里", "累计 100 公里", totalM >= 100000, "${km(totalM)}/100"),
+            Ach("🎖️", "五百公里", "累计 500 公里", totalM >= 500000, "${km(totalM)}/500"),
+            Ach("🏆", "千里马", "累计 1000 公里", totalM >= 1000000, "${km(totalM)}/1000"),
+            Ach("🏔️", "五千公里", "累计 5000 公里", totalM >= 5000000, "${km(totalM)}/5000"),
+            Ach("🌏", "万里长征", "累计 10000 公里", totalM >= 10000000, "${km(totalM)}/10000"),
+            Ach("💎", "两万公里", "累计 20000 公里", totalM >= 20000000, "${km(totalM)}/20000"),
+            Ach("👑", "五万公里", "累计 50000 公里", totalM >= 50000000, "${km(totalM)}/50000"),
+            Ach("🛵", "短途兜风", "单次骑行 10 公里", maxSingle >= 10000, "${km(maxSingle)}/10"),
+            Ach("🧭", "城际穿梭", "单次骑行 20 公里", maxSingle >= 20000, "${km(maxSingle)}/20"),
+            Ach("🗺️", "半日远征", "单次骑行 50 公里", maxSingle >= 50000, "${km(maxSingle)}/50"),
+            Ach("🛣️", "长途挑战", "单次骑行 100 公里", maxSingle >= 100000, "${km(maxSingle)}/100"),
+            Ach("🏍️", "小试速度", "最高时速 40 km/h", maxKmh >= 40, "${maxKmh.roundToInt()}/40"),
+            Ach("⚡", "破风", "最高时速 80 km/h", maxKmh >= 80, "${maxKmh.roundToInt()}/80"),
+            Ach("🔥", "极速", "最高时速 120 km/h", maxKmh >= 120, "${maxKmh.roundToInt()}/120"),
+            Ach("📅", "月度全勤", "单月骑行 30 次", maxMonth >= 30, "$maxMonth/30 次"),
+            Ach("📆", "一周不断", "连续 7 天骑行", streak >= 7, "$streak/7 天"),
+            Ach("⏱️", "十小时", "累计骑行 10 小时", totalSec >= 36000, "${totalSec / 60}/600 分"),
+            Ach("⏳", "百小时", "累计骑行 100 小时", totalSec >= 360000, "${totalSec / 3600}/100 时")
+        )
+    }
+
+    /** v8.5.6 骑行结束小结：本次里程/用时/均速/最高速 + 新解锁的成就 */
+    private fun showRideSummary(id: String) {
+        val s = TrackStore.listSummaries(this).firstOrNull { it.id == id } ?: return
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(6), dp(20), dp(4)) }
+        box.addView(label("🚀 本次骑行已保存", 17f, TEXT, bold = true))
+        fun stat(name: String, value: String): View {
+            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            col.addView(label(value, 19f, CYAN, bold = true))
+            col.addView(label(name, 11f, SUB))
+            return col
+        }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(12), 0, dp(4)) }
+        row.addView(stat("里程", NavStyle.distText(s.meters.roundToInt())), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(stat("用时", NavStyle.durText(s.durationSec)), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(stat("均速", "%.1f".format(s.avgKmh)), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(stat("最高速", "${s.maxKmh.roundToInt()}"), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        box.addView(row)
+        // 和保存前比一下，新解锁的成就
+        val all = TrackStore.listSummaries(this)
+        val now = computeAchievements(all)
+        val old = computeAchievements(all.filter { it.id != id })
+        val newly = now.filterIndexed { i, a -> a.unlocked && i < old.size && !old[i].unlocked }
+        if (newly.isNotEmpty()) {
+            box.addView(label("🏅 新成就解锁", 14f, PINK, bold = true).apply { setPadding(0, dp(12), 0, dp(2)) })
+            for (a in newly) {
+                val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), 0, dp(4)) }
+                r.addView(BadgeView(this@MainActivity).apply { icon = a.icon; unlocked = true }, LinearLayout.LayoutParams(dp(40), dp(40)))
+                val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0) }
+                c.addView(label(a.title, 14f, TEXT, bold = true))
+                c.addView(label(a.desc, 11f, SUB))
+                r.addView(c, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                box.addView(r)
+            }
+        }
+        android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("知道了", null)
+            .setNeutralButton("查看轨迹") { _, _ ->
+                startActivity(Intent(this@MainActivity, TrackDetailActivity::class.java).putExtra(TrackDetailActivity.EXTRA_ID, id))
+            }
+            .show()
+    }
+
+    private fun recordSummary(): String = if (TrackStore.autoEnabled(this)) "自动记录 开" else "自动记录 关"
+
+    /** v8.5.5 设置页「骑行记录」分组：展开后才显示自动记录开关 */
+    private fun recordSection(card: LinearLayout) {
+        card.addView(settingRow("自动记录", "连上圆屏后自动记录：移动 20 秒开始，停稳 5 分钟保存；断开或退出即停止定位",
+            toggle({ TrackStore.autoEnabled(this@MainActivity) }, { TrackRecorder.setEnabled(this@MainActivity, it) })))
     }
 
     private fun recordClock(sec: Long): String {
@@ -1134,6 +1573,300 @@ class MainActivity : AppCompatActivity() {
         return "高德 " + (if (a) "已填" else "没填") + " · 天地图 " + (if (t) "已填" else "没填")
     }
 
+    // ================= v8.5.3 云端备份（GitHub 私有仓库，双向同步骑行轨迹） =================
+
+    private var cloudTesting = false
+
+    private fun cloudSummary(): String {
+        if (!TrackSync.configured(this)) return "未配置"
+        val t = TrackSync.lastSyncAt
+        return TrackSync.repo(this) + (if (t > 0) " · 上次同步 " + cloudAgo(t) else " · 还没同步过")
+    }
+
+    private fun cloudAgo(t: Long): String {
+        val d = (System.currentTimeMillis() - t) / 1000L
+        return when {
+            d < 60 -> "刚刚"
+            d < 3600 -> "${d / 60} 分钟前"
+            d < 86400 -> "${d / 3600} 小时前"
+            else -> "${d / 86400} 天前"
+        }
+    }
+
+    private fun cloudSection(card: LinearLayout) {
+        card.addView(label("把骑行轨迹双向同步到 GitHub 私有仓库，换手机不丢：存完自动上传，启动和每 5 分钟自动拉取合并；本地删除不删云端（云端保留，点「从云端恢复」可全部拉回）。", 12f, SUB).apply {
+            setLineSpacing(dpf(3f), 1f)
+        })
+        card.addView(label("⚠ 必须用私有仓库：轨迹包含家庭、公司等位置信息。建议生成细粒度 PAT，只给它这一个仓库 Contents 读写权限，可随时吊销", 11f, AMBER).apply {
+            setPadding(0, dp(6), 0, dp(4)); setLineSpacing(dpf(2f), 1f)
+        })
+        fun input(hint: String, value: String, pw: Boolean = false) = EditText(this).apply {
+            setText(value)
+            this.hint = hint
+            setSingleLine(true)
+            textSize = 13f
+            setTextColor(TEXT)
+            setHintTextColor(SUB)
+            typeface = Typeface.MONOSPACE
+            if (pw) inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        card.addView(label("仓库（owner/repo）", 14f, TEXT).apply { setPadding(0, dp(12), 0, dp(2)) })
+        val repoIn = input("例如 yourname/motonav-tracks", TrackSync.repo(this))
+        card.addView(repoIn)
+        card.addView(label("分支（留空 = 默认分支）", 14f, TEXT).apply { setPadding(0, dp(10), 0, dp(2)) })
+        val brIn = input("main", if (TrackSync.configured(this)) TrackSync.branch(this) else "")
+        card.addView(brIn)
+        card.addView(label("Token（细粒度 PAT，仅该仓库 Contents 读写）", 14f, TEXT).apply { setPadding(0, dp(10), 0, dp(2)) })
+        val tokIn = input("粘贴 GitHub Token（不会显示）", TrackSync.token(this), pw = true)
+        card.addView(tokIn)
+        card.addView(settingRow("自动同步", "存完自动上传；启动和每 5 分钟自动拉取合并",
+            toggle({ TrackSync.auto(this@MainActivity) }) { TrackSync.setAuto(this@MainActivity, it) }), lpMatch(top = 6))
+        card.addView(pillButton("测试连接并保存", PURPLE) {
+            if (cloudTesting) return@pillButton
+            val repo = repoIn.text.toString().trim()
+            val br = brIn.text.toString().trim()
+            val tok = tokIn.text.toString().trim()
+            cloudTesting = true
+            Thread {
+                val err = try { TrackSync.testAndSave(this@MainActivity, repo, br, tok) } catch (e: Exception) { e.message ?: "网络错误" }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    cloudTesting = false
+                    if (err == null) {
+                        if (br.isEmpty()) brIn.setText(TrackSync.branch(this@MainActivity))
+                        toast("连接成功并已保存")
+                    } else toast(err)
+                }
+            }.start()
+        }, lpMatch(top = 10).apply { height = dp(40) })
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
+        row2.addView(pillButton("立即同步", CYAN) {
+            if (!TrackSync.configured(this@MainActivity)) { toast("先填仓库和 Token，点「测试连接并保存」"); return@pillButton }
+            TrackSync.requestSync(this@MainActivity, "手动")
+        }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(8) })
+        row2.addView(pillButton("从云端恢复", STROKE) {
+            if (!TrackSync.configured(this@MainActivity)) { toast("先填仓库和 Token，点「测试连接并保存」"); return@pillButton }
+            toast("正在从云端恢复全部轨迹…")
+            TrackSync.restoreAll(this@MainActivity)
+        }, LinearLayout.LayoutParams(0, dp(40), 1f))
+        card.addView(row2)
+        val st = label("", 12f, SUB).apply { setPadding(0, dp(10), 0, 0); setLineSpacing(dpf(3f), 1f) }
+        card.addView(st)
+        refreshers += {
+            val e = TrackSync.lastError
+            val parts = ArrayList<String>()
+            if (TrackSync.status.isNotEmpty()) parts.add(TrackSync.status)
+            if (TrackSync.lastSyncAt > 0) parts.add("上次同步：${cloudAgo(TrackSync.lastSyncAt)}（${TrackSync.lastResult}）")
+            if (TrackSync.pending > 0) parts.add("待上传 ${TrackSync.pending} 条")
+            if (e.isNotEmpty() && !TrackSync.syncing) parts.add("⚠ $e")
+            st.text = parts.joinToString("\n")
+            st.setTextColor(if (e.isNotEmpty() && !TrackSync.syncing) AMBER else SUB)
+        }
+    }
+
+    // ================= v8.5.6 配置备份（导出 / 导入 JSON） =================
+
+    private fun cfgSection(card: LinearLayout) {
+        card.addView(label("换手机搬家：把高德/天地图 key、和风、导航语音、地图风格、圆屏设置等导出成一个 JSON 文件；轨迹请用「云端备份」。GitHub token 不会导出。", 12f, SUB).apply {
+            setLineSpacing(dpf(3f), 1f)
+        })
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0) }
+        row.addView(pillButton("导出配置", CYAN) {
+            Thread {
+                val f = ConfigBackup.exportToFile(this@MainActivity)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (f == null) { toast("导出失败"); return@runOnUiThread }
+                    try {
+                        val uri = androidx.core.content.FileProvider.getUriForFile(this@MainActivity, "$packageName.tracks", f)
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/json"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            putExtra(Intent.EXTRA_SUBJECT, "MotoNav 配置备份")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        startActivity(Intent.createChooser(send, "导出 MotoNav 配置").apply { addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) })
+                    } catch (_: Exception) { toast("没有可以接收文件的应用") }
+                }
+            }.start()
+        }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(8) })
+        row.addView(pillButton("导入配置", STROKE) {
+            try {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 9)
+            } catch (_: Exception) { toast("没能打开文件选择器") }
+        }, LinearLayout.LayoutParams(0, dp(40), 1f))
+        card.addView(row)
+    }
+
+    // ================= v8.5 App 更新（直接拉 GitHub Release） =================
+
+    private var updateStatus: TextView? = null
+    private var updateInfo: TextView? = null
+    private var updateBtn: TextView? = null
+    private var updateChecking = false
+    private var updateDownloading = false
+    private var latestRelease: UpdateChecker.Release? = null
+    private var downloadedApk: File? = null
+
+    private fun updateSection(card: LinearLayout) {
+        card.addView(label("当前版本 $APP_VERSION", 14f, TEXT, bold = true))
+        card.addView(note("直接读取 GitHub Release（${UpdateChecker.REPO}）：发现新版后下载 APK 并调起系统安装"))
+        // v8.5.5 状态/说明为空时隐藏（GONE），不再占行高 —— 版本号和按钮之间不再留一大块空白
+        val status = label("", 13f, SUB).apply { visibility = View.GONE }
+        card.addView(status, lpMatch(top = 6))
+        updateStatus = status
+        val info = label("", 12f, SUB).apply { setLineSpacing(dpf(3f), 1f); visibility = View.GONE }
+        card.addView(info, lpMatch(top = 4))
+        updateInfo = info
+        val btns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
+        val check = pillButton("检查更新", PURPLE) { checkUpdate() }
+        val install = pillButton("下载并安装", PINK) { downloadAndInstall() }
+        btns.addView(check, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(8) })
+        btns.addView(install, LinearLayout.LayoutParams(0, dp(40), 1f))
+        card.addView(btns)
+        updateBtn = install
+        install.visibility = View.GONE
+        // v8.5.5 查看更新记录
+        card.addView(pillButton("查看更新记录", STROKE) { showChangelog() }, lpMatch(top = 8).apply { height = dp(40) })
+        card.addView(textLink("在浏览器打开 GitHub Releases") {
+            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UpdateChecker.RELEASES_PAGE))) }
+            catch (_: Exception) { toast("没能打开浏览器") }
+        }, lpMatch(top = 6))
+    }
+
+    /** v8.5.5 更新记录浮窗：每次版本的更新内容（新的在上面） */
+    private fun showChangelog() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(4), dp(20), dp(4)) }
+        for ((ver, notes) in CHANGELOG) {
+            box.addView(label(ver, 15f, PINK, bold = true).apply { setPadding(0, dp(10), 0, dp(2)) })
+            box.addView(label(notes, 12f, TEXT).apply { setLineSpacing(dpf(3f), 1f) })
+        }
+        android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+            .setTitle("更新记录")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("关闭", null)
+            .show()
+    }
+
+    private fun checkUpdate() {
+        if (updateChecking || updateDownloading) return
+        val st = updateStatus ?: return
+        updateChecking = true
+        st.visibility = View.VISIBLE
+        st.setTextColor(SUB)
+        st.text = "正在检查更新…"
+        updateInfo?.text = ""
+        updateInfo?.visibility = View.GONE
+        updateBtn?.visibility = View.GONE
+        Thread {
+            var rel: UpdateChecker.Release? = null
+            var err: String? = null
+            try { rel = UpdateChecker.latest() } catch (e: Exception) { err = e.message ?: "网络错误" }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                updateChecking = false
+                val r = rel                 // 局部 val：lambda 里 Kotlin 不能对捕获的 var 做智能类型转换
+                val e = err
+                when {
+                    e != null -> {
+                        st.text = "检查失败：$e"
+                        st.setTextColor(RED)
+                    }
+                    r == null -> {
+                        st.text = "GitHub 上还没有发布 Release（或 Release 没挂 APK）"
+                        st.setTextColor(AMBER)
+                    }
+                    UpdateChecker.isNewer(r.version, APP_VERSION) -> {
+                        latestRelease = r
+                        st.text = "发现新版本 v${r.version}" +
+                            (if (r.publishedAt.isNotEmpty()) "（${r.publishedAt}）" else "") +
+                            (if (r.size > 0) " · %.1f MB".format(r.size / 1048576.0) else "")
+                        st.setTextColor(GREEN)
+                        val body = r.notes.trim()
+                        updateInfo?.text = if (body.length > 500) body.take(500) + "…" else body
+                        downloadedApk = null
+                        updateBtn?.text = "下载并安装"
+                        updateBtn?.visibility = View.VISIBLE
+                    }
+                    else -> {
+                        latestRelease = null
+                        st.text = "已是最新版本（${r.tag}）"
+                        st.setTextColor(GREEN)
+                    }
+                }
+                updateInfo?.visibility = if (updateInfo?.text.isNullOrEmpty()) View.GONE else View.VISIBLE
+            }
+        }.start()
+    }
+
+    private fun downloadAndInstall() {
+        if (updateDownloading) return
+        val rel = latestRelease ?: return
+        val cached = downloadedApk
+        if (cached != null && cached.exists() && cached.length() > 0) {   // 上次下好了只是还没装（比如刚去开了权限）
+            installApk(cached)
+            return
+        }
+        val btn = updateBtn
+        val st = updateStatus
+        updateDownloading = true
+        btn?.isEnabled = false
+        btn?.text = "下载中…"
+        st?.setTextColor(CYAN)
+        st?.text = "正在下载 v${rel.version}…"
+        Thread {
+            val dest = File(cacheDir, "updates/MotoNav-update.apk")
+            var ok = false
+            var err: String? = null
+            try {
+                ok = UpdateChecker.download(rel.apkUrl, dest) { pct ->
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        updateStatus?.text = "正在下载 v${rel.version}… $pct%"
+                        btn?.text = "下载中 $pct%"
+                    }
+                }
+            } catch (e: Exception) { err = e.message ?: "网络错误" }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                updateDownloading = false
+                btn?.isEnabled = true
+                btn?.text = "下载并安装"
+                if (ok) {
+                    downloadedApk = dest
+                    st?.text = "下载完成，正在安装…"
+                    st?.setTextColor(GREEN)
+                    installApk(dest)
+                } else {
+                    st?.text = "下载失败：${err ?: "未知错误"}"
+                    st?.setTextColor(RED)
+                }
+            }
+        }.start()
+    }
+
+    /** 调起系统安装器；还没允许「安装未知应用」时先去系统设置页打开 */
+    private fun installApk(f: File) {
+        if (!packageManager.canRequestPackageInstalls()) {
+            updateStatus?.text = "请允许 MotoNav「安装未知应用」，然后回来再点「下载并安装」"
+            updateStatus?.setTextColor(AMBER)
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            } catch (_: Exception) { toast("没能打开系统设置，请到设置里搜索「安装未知应用」") }
+            return
+        }
+        try {
+            val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.tracks", f)
+            val i = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(i)
+        } catch (e: Exception) {
+            updateStatus?.text = "安装失败：${e.message}"
+            updateStatus?.setTextColor(RED)
+        }
+    }
+
     // ================= v8.2 开发者选项（连点 5 下标题下面的版本号打开 / 隐藏） =================
 
     private var devWrap: View? = null
@@ -1149,7 +1882,7 @@ class MainActivity : AppCompatActivity() {
         val on = !uiPrefs.getBoolean("dev_mode", false)
         uiPrefs.edit().putBoolean("dev_mode", on).apply()
         devWrap?.visibility = if (on) View.VISIBLE else View.GONE
-        toast(if (on) "已打开开发者选项（在页面最下面）" else "已隐藏开发者选项")
+        toast(if (on) "已打开开发者选项（在「设置」页最下面）" else "已隐藏开发者选项")
     }
 
     /** 开发者选项：地图来源、屏幕速度、测试按钮、各种状态和原始数据 */
@@ -1182,6 +1915,14 @@ class MainActivity : AppCompatActivity() {
         testRow.addView(pillButton("测试：左转 160 米", STROKE) { BleLink.send("L,160") }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(8) })
         testRow.addView(pillButton("圆屏清屏", STROKE) { BleLink.send("C") }, LinearLayout.LayoutParams(0, dp(40), 1f))
         card.addView(testRow)
+        // v8.5.2 测试：录制提示（不用真骑车也能在圆屏上看录制红点和距离/时间交替的效果）
+        var recTestOn = false
+        card.addView(pillButton("测试：录制提示 开 / 关", STROKE) {
+            recTestOn = !recTestOn
+            if (recTestOn) BleLink.send("#REC,1,93,12500")     // 模拟“录制中”：01:33 / 12.5km
+            else BleLink.send("#REC,0,0,0")
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)).apply { bottomMargin = dp(10) })
+        card.addView(note("圆屏显示录制红点，REC 12.5km ⇄ REC 01:33 每 3 秒交替；再点一次关掉"))
         // v3.5 高德探测 / v3.0 高德原版导航界面
         card.addView(pillButton("高德探测", STROKE) { startActivity(Intent(this@MainActivity, ProbeActivity::class.java)) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)).apply { bottomMargin = dp(10) })
@@ -1309,7 +2050,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
         return FrameLayout(this).apply {
-            setPadding(0, dp(18), 0, 0)
+            // v8.5.1 和上下卡片的间距统一成 12dp（原来上面 30dp、下面 0）
+            setPadding(0, 0, 0, dp(12))
             addView(t, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
     }
@@ -1336,15 +2078,6 @@ class MainActivity : AppCompatActivity() {
         textSize = size
         setTextColor(color)
         if (bold) typeface = Typeface.DEFAULT_BOLD
-    }
-
-    private fun sectionTitle(t: String) = TextView(this).apply {
-        text = t.uppercase()
-        textSize = 12f
-        setTextColor(PINK)
-        typeface = Typeface.DEFAULT_BOLD
-        letterSpacing = 0.2f
-        setPadding(dp(6), dp(8), 0, dp(8))
     }
 
     private fun divider(top: Int = 10): View = View(this).apply {
@@ -1477,6 +2210,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun refresh() {
         for (r in refreshers) r()
+        if (TrackRecorder.lastSavedAt != savedShownAt) {       // v8.5.6 刚结束并保存了一次骑行：弹小结
+            savedShownAt = TrackRecorder.lastSavedAt
+            if (savedShownAt > 0 && !isFinishing) showRideSummary(TrackRecorder.lastSavedId)
+        }
         if (::pvRaw.isInitialized && MapFeeder.previewVer != shownPv) {
             shownPv = MapFeeder.previewVer
             MapFeeder.previewRaw?.let { pvRaw.setImageBitmap(it) }
@@ -1488,6 +2225,23 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (searchInput?.text.isNullOrBlank()) refreshHomeIdle?.invoke()     // v6.3 选路线页回来：更新“最近去过”
+        if (currentTab == 1) reloadRecords()                                 // v8.5 回到骑行记录页：刷新列表
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 9 && resultCode == RESULT_OK) {                    // v8.5.6 导入配置
+            val uri = data?.data ?: return
+            try {
+                val text = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                if (text == null) { toast("读取文件失败"); return }
+                val n = ConfigBackup.importJson(this, text)
+                toast("已导入 $n 项设置，重启 App 生效")
+                Keys.restartApp(this)
+            } catch (e: Exception) {
+                toast("导入失败：${e.message ?: "文件格式不对"}")
+            }
+        }
     }
 
     override fun onDestroy() {

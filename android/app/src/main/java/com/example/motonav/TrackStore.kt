@@ -71,6 +71,7 @@ object TrackStore {
     private const val K_INDEX = "index"
     private const val K_AUTO = "auto"
     private const val K_ACTIVE = "active"
+    private const val K_TOMB = "tombstones"       // v8.5.3 本地删除过的 id（云端不删，同步不会把它拉回来）
     const val MAX_TRACKS = 200
     const val MAX_BYTES = 30L * 1024 * 1024
     const val SEGMENT_GAP_MS = 30_000L
@@ -121,9 +122,60 @@ object TrackStore {
         saveIndex(c, list)
     }
 
-    fun delete(c: Context, id: String) {
+    fun delete(c: Context, id: String, tombstone: Boolean = true) {
         try { trackFile(c, id).delete() } catch (_: Exception) { }
         saveIndex(c, listSummaries(c).filter { it.id != id })
+        if (tombstone) TrackStore.tombstone(c, id)     // v8.5.3 本地删除只记一笔，云端不删
+    }
+
+    // ---------------- v8.5.3 云端同步配合 ----------------
+
+    /** 本地删除过的轨迹 id（云端还在；自动同步不会把它们重新拉回来，「从云端恢复」时清空） */
+    fun tombstones(c: Context): Set<String> {
+        val out = HashSet<String>()
+        try {
+            val a = JSONArray(prefs(c).getString(K_TOMB, "[]"))
+            for (i in 0 until a.length()) {
+                val s = a.optString(i)
+                if (s.isNotEmpty()) out.add(s)
+            }
+        } catch (_: Exception) { }
+        return out
+    }
+
+    fun tombstone(c: Context, id: String) {
+        if (id.isEmpty()) return
+        val s = tombstones(c).toMutableSet()
+        if (s.add(id)) prefs(c).edit().putString(K_TOMB, JSONArray(s.toList()).toString()).apply()
+    }
+
+    fun clearTombstones(c: Context) {
+        prefs(c).edit().putString(K_TOMB, "[]").apply()
+    }
+
+    /** 把从云端下载的轨迹文件内容存成本地轨迹：写临时文件 → 校验解析 → 改名为正式文件 → 重算摘要入库 */
+    fun importTrackFile(c: Context, id: String, bytes: ByteArray): TrackSummary? {
+        if (id.isEmpty() || bytes.isEmpty()) return null
+        val pts = ArrayList<TrackPoint>()
+        try {
+            String(bytes, Charsets.UTF_8).split('\n').forEach { line -> parsePoint(line)?.let { pts.add(it) } }
+        } catch (_: Exception) { return null }
+        if (pts.size < 2) return null
+        val tmp = File(dir(c), "$id.jsonl.tmp")
+        val f = trackFile(c, id)
+        try {
+            tmp.writeBytes(bytes)
+            if (!tmp.renameTo(f)) {
+                try { f.delete() } catch (_: Exception) { }
+                if (!tmp.renameTo(f)) { try { tmp.delete() } catch (_: Exception) { }; return null }
+            }
+        } catch (_: Exception) {
+            try { tmp.delete() } catch (_: Exception) { }
+            return null
+        }
+        val s = summarize(id, pts, recovered = false)
+        addSummary(c, s)
+        return s
     }
 
     /** 超过条数 / 总大小上限时删最旧的（不会删正在录的） */
@@ -137,6 +189,7 @@ object TrackStore {
             val victim = list.lastOrNull { it.id != active } ?: break
             val len = trackFile(c, victim.id).length()
             try { trackFile(c, victim.id).delete() } catch (_: Exception) { }
+            tombstone(c, victim.id)                    // v8.5.3 清掉的旧轨迹别被同步再拉回来
             total -= len
             list.remove(victim)
             changed = true
@@ -231,7 +284,7 @@ object TrackStore {
         return r[0].toDouble()
     }
 
-    private fun summarize(id: String, pts: List<TrackPoint>, recovered: Boolean): TrackSummary {
+    fun summarize(id: String, pts: List<TrackPoint>, recovered: Boolean): TrackSummary {
         var meters = 0.0
         var maxKmh = 0f
         for (i in 1 until pts.size) {

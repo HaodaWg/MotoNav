@@ -75,6 +75,9 @@ class TrackDetailActivity : AppCompatActivity() {
     private lateinit var seek: SeekBar
     private lateinit var statMain: TextView
     private lateinit var statSub: TextView
+    private lateinit var chartCard: LinearLayout            // v8.5.6 速度曲线卡片
+    private lateinit var chartTitle: TextView
+    private lateinit var speedChart: SpeedChartView
 
     private val playTick = object : Runnable {
         override fun run() {
@@ -210,6 +213,21 @@ class TrackDetailActivity : AppCompatActivity() {
             setMargins(dp(10), 0, dp(10), dp(10))
         })
 
+        // v8.5.6 速度曲线：浮在回放条上方的小卡片（已回放部分变粉）
+        chartCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = S.round(this@TrackDetailActivity, S.CARD, 16f, S.STROKE)
+            visibility = View.GONE
+        }
+        chartTitle = TextView(this).apply { textSize = 11f; setTextColor(S.SUB) }
+        chartCard.addView(chartTitle)
+        speedChart = SpeedChartView(this)
+        chartCard.addView(speedChart, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(4) })
+        root.addView(chartCard, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
+            setMargins(dp(10), 0, dp(10), dp(70))
+        })
+
         root.setOnApplyWindowInsetsListener { v, ins ->
             val t: Int
             val b: Int
@@ -282,6 +300,18 @@ class TrackDetailActivity : AppCompatActivity() {
             cum[i] = cum[i - 1] + add
         }
         cumDist = cum
+        // v8.5.6 速度曲线：抽稀到 ≤400 个采样点
+        var topKmh = 0f
+        val cstep = max(1, pts.size / 400)
+        val samples = ArrayList<Float>((pts.size / cstep) + 2)
+        for (i in pts.indices) {
+            val v = pts[i].kmh
+            if (i % cstep == 0 || i == pts.size - 1) samples.add(if (v < 0f) 0f else v)
+            if (v > topKmh && v < 250f) topKmh = v
+        }
+        speedChart.setData(samples.toFloatArray())
+        chartTitle.text = "速度曲线 · 最高 ${topKmh.roundToInt()} km/h"
+        chartCard.visibility = View.VISIBLE
         ready = true
         stepPerTick = max(1, pts.size / 600)     // 最长大约 1 分钟放完
         seek.max = pts.size - 1
@@ -365,6 +395,7 @@ class TrackDetailActivity : AppCompatActivity() {
         val maxIdx = points.size - 1
         val i = idx.coerceIn(0, maxIdx)
         playIndex = i
+        try { speedChart.setProgress(if (maxIdx > 0) i.toFloat() / maxIdx else 0f) } catch (_: Exception) { }   // v8.5.6 速度曲线进度
         if (!seekDragging) seek.progress = i
         val m = aMap
         if (m != null) {

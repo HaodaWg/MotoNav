@@ -230,7 +230,7 @@
 //   U,1                   v6.5 这台手机通过了配对验证（连上后发 3 次）
 //   V,电量,充电,USB,mV    v6.8 圆屏电池（电量 -1 = 没接电池）
 
-#define FW_VERSION "v7.8.12"
+#define FW_VERSION "v7.8.14"
 
 // 调试时想在串口监视器里看到每条收到的文字指令，把 0 改成 1
 #define DEBUG_SERIAL 0
@@ -2332,20 +2332,23 @@ String callNum = "";
 unsigned long callAt = 0, callSeenAt = 0;
 
 // ===== v8.4 骑行记录提示（配合手机 App v8.4 的 "#REC,on,秒,米" / "#RECEND,秒,米,最高"）=====
-// 等待页 / 箭头导航页：底部信息与页码点之间画一条 "REC 12.3km 01:23"（结束摘要 5 秒 "END ..."）
-// 小地图页：底部有行程行/巡航标记，改画在左上角空档（两行小字）
+// 等待页 / 箭头导航页：底部信息与页码点之间画一条 "[●] REC 12.3km"（结束摘要 5 秒 "END ..."）
+// 小地图页：底部有行程行/巡航标记，改画在左上角空档
+// v7.8.13：红点放大到和车速数字一样大；距离和时间不再同时显示，每 3 秒交替一次（● 12.3km ⇄ ● 01:23）
 bool recOn = false;
 uint32_t recSec = 0, recMeters = 0, recEndSec = 0, recEndMeters = 0;
 unsigned long recEndAt = 0;
+unsigned long recAltAt = 0;                                // v7.8.13 上次切换“距离 / 时间”的时间
+bool recAltTime = false;                                   // v7.8.13 false = 显示距离，true = 显示时间
 bool recShown = false, recShownMap = false, recCacheValid = false, recCacheSummary = false;
-char recHead[16] = {0}, recTime[16] = {0}, recLine[28] = {0};
+char recDist[12] = {0}, recTime[16] = {0};
 
 void drawRecStatus(bool mapMode);
 
 void recErase() {
   if (!recShown) return;
-  if (recShownMap) gfx->fillRoundRect(70, 68, 84, 23, 8, C_BLACK);
-  else gfx->fillRoundRect(CX - 132, 398, 264, 23, 9, C_BLACK);
+  if (recShownMap) gfx->fillRoundRect(64, 60, 130, 38, 10, C_BLACK);
+  else gfx->fillRoundRect(CX - 128, 397, 256, 40, 12, C_BLACK);
   recShown = false;
 }
 
@@ -2367,33 +2370,38 @@ void drawRecStatus(bool mapMode) {
   if (!recCacheValid || recCacheSummary != summary) {
     uint32_t sec = summary ? recEndSec : recSec;
     uint32_t m = summary ? recEndMeters : recMeters;
-    char dist[12];
-    if (m < 1000) snprintf(dist, sizeof(dist), "%lum", (unsigned long)m);
-    else if (m < 100000) snprintf(dist, sizeof(dist), "%lu.%lukm", (unsigned long)(m / 1000), (unsigned long)((m % 1000) / 100));
-    else snprintf(dist, sizeof(dist), "%lukm", (unsigned long)(m / 1000));
-    char tm[12];
-    if (sec >= 3600) snprintf(tm, sizeof(tm), "%lu:%02lu:%02lu", (unsigned long)(sec / 3600), (unsigned long)((sec % 3600) / 60), (unsigned long)(sec % 60));
-    else snprintf(tm, sizeof(tm), "%02lu:%02lu", (unsigned long)(sec / 60), (unsigned long)(sec % 60));
-    snprintf(recHead, sizeof(recHead), "%s %s", summary ? "END" : "REC", dist);
-    snprintf(recTime, sizeof(recTime), "%s", tm);
-    snprintf(recLine, sizeof(recLine), "%s %s", recHead, recTime);
+    if (m < 1000) snprintf(recDist, sizeof(recDist), "%lum", (unsigned long)m);
+    else if (m < 100000) snprintf(recDist, sizeof(recDist), "%lu.%lukm", (unsigned long)(m / 1000), (unsigned long)((m % 1000) / 100));
+    else snprintf(recDist, sizeof(recDist), "%lukm", (unsigned long)(m / 1000));
+    if (sec >= 3600) snprintf(recTime, sizeof(recTime), "%lu:%02lu:%02lu", (unsigned long)(sec / 3600), (unsigned long)((sec % 3600) / 60), (unsigned long)(sec % 60));
+    else snprintf(recTime, sizeof(recTime), "%02lu:%02lu", (unsigned long)(sec / 60), (unsigned long)(sec % 60));
     recCacheSummary = summary;
     recCacheValid = true;
   }
   uint16_t col = summary ? C_CYAN : C_WHITE;
+  const char *val = recAltTime ? recTime : recDist;        // v7.8.13 距离 / 时间交替显示，不再一起显示
   if (mapMode) {
-    gfx->fillRoundRect(70, 68, 84, 23, 8, C_BLACK);
-    if (!summary) aaDisc(80.0f, 79.5f, 3.5f, C_RED);
-    gfx->setTextSize(1);
+    // 左上角：红点直径 32（和地图页车速字体 size 4 一样大），右边是当前显示的数值
+    gfx->fillRoundRect(64, 60, 130, 38, 10, C_BLACK);
+    if (!summary) aaDisc(84.0f, 79.0f, 16.0f, C_RED);
+    else printCentered("END", 84, 71, 2, C_CYAN);
+    gfx->setTextSize(2);
     gfx->setTextColor(col);
-    gfx->setCursor(87, 70);
-    gfx->print(recHead);
-    gfx->setCursor(87, 80);
-    gfx->print(recTime);
+    gfx->setCursor(106, 71);
+    gfx->print(val);
   } else {
-    gfx->fillRoundRect(CX - 132, 398, 264, 23, 9, C_BLACK);
-    if (!summary) aaDisc(CX - 123.0f, 409.5f, 4, C_RED);
-    printCentered(String(recLine), CX + (summary ? 0 : 6), 402, 2, col);
+    // 底部：红点直径 40（和车速数字一样大：size 5，每个字符 40 像素高），文字从 size 2 放大到 size 3
+    String line = String(summary ? "END " : "REC ") + val;
+    const int ts = 3, dotD = 40, gap = 10;
+    int tw = (int)line.length() * 6 * ts;
+    int gw = (summary ? 0 : dotD + gap) + tw;
+    int x0 = CX - gw / 2;
+    gfx->fillRoundRect(CX - 128, 397, 256, 40, 12, C_BLACK);
+    if (!summary) aaDisc(x0 + dotD / 2.0f, 417.0f, dotD / 2.0f, C_RED);
+    gfx->setTextSize(ts);
+    gfx->setTextColor(col);
+    gfx->setCursor(x0 + (summary ? 0 : dotD + gap), 405);
+    gfx->print(line);
   }
   recShown = true;
   recShownMap = mapMode;
@@ -3116,7 +3124,7 @@ String ringDir = "";
 
 // v2.9 地图配色主题；v3.0 加上“走过的路线”颜色（done 内芯、done2 描边）和夜间配色
 struct MapTheme { uint16_t block, road, park, water, route, route2, hud, blip, done, done2; };
-#define THEME_N 12
+#define THEME_N 13
 const MapTheme THEMES[THEME_N] = {
   {0xDEFB, 0x3186, 0x5DEB, 0x4C9B, 0xA21E, 0x58F1, 0xFFFF, 0xFE80, 0x94B3, 0x5AEC},   // 0 原版
   {0xE6D9, 0x3187, 0x760D, 0x4E3B, 0xF258, 0x78EC, 0x6F5F, 0xF258, 0xA4B4, 0x62CC},   // 1 罪恶都市：暖沙色街区、青绿水面、粉紫路线
@@ -3130,6 +3138,7 @@ const MapTheme THEMES[THEME_N] = {
   {0x0863, 0x29AA, 0x08C4, 0x08A6, 0xFD80, 0x3940, 0xFF35, 0xFD80, 0x6AC7, 0x18A1},   // 9 寻宝罗盘
   {0x5B08, 0x8C50, 0x3285, 0x29E8, 0x073F, 0x0188, 0xFFFF, 0xF9E7, 0xA514, 0x3186},   // 10 卫星图（照片没到时的替代色）
   {DragonRadar::DayBackground, 0, 0, 0, 0xFFF0, 0x0941, 0xFFFF, 0xFDC4, 0x7D69, 0x1283}, // 11 龙珠雷达（无底图）
+  {0x3A08, 0x9D15, 0x4327, 0x2A8F, 0xA2DF, 0x38EC, 0xFFFF, 0xFE87, 0x738F, 0x18E4},   // 12 午夜 GTA：和 GTA5 白天同配色（深灰地面、浅灰路、紫路线），白天黑夜都不变暗
 };
 // v3.0 夜间配色：地面压暗、道路变成浅色线条，路线保持鲜艳（晚上一眼就能看到）
 const MapTheme THEMES_NIGHT[THEME_N] = {
@@ -3145,6 +3154,7 @@ const MapTheme THEMES_NIGHT[THEME_N] = {
   {0x0863, 0x29AA, 0x08C4, 0x08A6, 0xFD80, 0x3940, 0xFF35, 0xFD80, 0x6AC7, 0x18A1},   // 9 寻宝罗盘·夜
   {0x5B08, 0x8C50, 0x3285, 0x29E8, 0x073F, 0x0188, 0xFFFF, 0xF9E7, 0xA514, 0x3186},   // 10 卫星图·夜（照片压暗）
   {DragonRadar::NightBackground, 0, 0, 0, 0xFFF0, 0x0941, 0xFFFF, 0xFDC4, 0x7D69, 0x1283}, // 11 龙珠雷达（无底图）
+  {0x3A08, 0x9D15, 0x4327, 0x2A8F, 0xA2DF, 0x38EC, 0xFFFF, 0xFE87, 0x738F, 0x18E4},   // 12 午夜 GTA·夜：不变暗（和白天一样，用 GTA5 白天配色）
 };
 int themeIdx = 1;                                  // 默认罪恶都市
 bool curveOn = false;                              // v6.1 弯道急缓上色
@@ -3157,6 +3167,7 @@ bool curveOn = false;                              // v6.1 弯道急缓上色
 #define ST_COMPASS 9
 #define ST_SAT 10
 #define ST_DRAGON 11
+#define ST_NIGHTGTA 12
 bool nightOn = false;                              // v3.0 夜间配色（手机按日出日落发 "#n,1/0"）
 int trailMode = 1;                                 // v3.0 走过的路线：1 变灰，2 擦除（"#r,1/2"）
 // v6.1 实际用的风格：复古纸地图到了夜间配色时换成霓虹
@@ -9020,7 +9031,7 @@ void handleText(const String &m) {
   }
   if (m.startsWith("#t,")) {                             // v2.9 地图配色主题
     int t = m.substring(3).toInt();
-    if (t >= 0 && t < THEME_N) { themeIdx = t; navDirty = true; }   // v7.8.11 0~11
+    if (t >= 0 && t < THEME_N) { themeIdx = t; navDirty = true; }   // v7.8.11 0~11；v7.8.14 加 12 午夜 GTA
     return;
   }
   if (m.startsWith("#Q,")) { curveOn = m.substring(3).toInt() != 0; navDirty = true; return; }   // v6.2 弯道上色
@@ -9178,6 +9189,7 @@ void handleText(const String &m) {
     if (sscanf(m.c_str() + 8, "%lu,%lu,%lu", &s, &d, &mx) == 3) {
       recEndSec = (uint32_t)s; recEndMeters = (uint32_t)d;
       recEndAt = millis(); recCacheValid = false;
+      recAltTime = false; recAltAt = millis();           // v7.8.13 摘要从距离开始，之后每 3 秒交替
       recRefresh();
     }
     return;
@@ -9185,9 +9197,11 @@ void handleText(const String &m) {
   if (m.startsWith("#REC,")) {                           // v8.4 录制状态 "#REC,on,秒,米"
     int on = 0; unsigned long s = 0, d = 0;
     if (sscanf(m.c_str() + 5, "%d,%lu,%lu", &on, &s, &d) == 3) {
+      bool wasOn = recOn;                                // v7.8.13
       recOn = on != 0; recSec = (uint32_t)s; recMeters = (uint32_t)d;
       recCacheValid = false;
       if (recOn) recEndAt = 0;
+      if (recOn && !wasOn) { recAltTime = false; recAltAt = millis(); }   // v7.8.13 刚开始录制：先显示距离
       recRefresh();
     }
     return;
@@ -9464,6 +9478,12 @@ void loop() {
       if (inNav) navDirty = true;
       else if (onWaitScreen && !sliding && !pairOn && !callOn && !fxOn) { drawRecStatus(false); needFlush = true; }
     }
+  }
+  // v7.8.13 录制提示：距离 / 时间每 3 秒交替显示一次
+  if ((recOn || recEndAt) && millis() - recAltAt >= 3000) {
+    recAltAt = millis();
+    recAltTime = !recAltTime;
+    recRefresh();
   }
 
   // 5. 导航中长时间收不到任何消息 → 数据中断提示
