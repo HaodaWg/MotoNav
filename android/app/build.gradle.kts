@@ -38,8 +38,8 @@ android {
         applicationId = providers.gradleProperty("personalApplicationId").getOrElse("com.example.motonav")
         minSdk = 26
         targetSdk = 35
-        versionCode = 123
-        versionName = "8.5.6"
+        versionCode = 124
+        versionName = "8.5.7"
         ndk { abiFilters += setOf("arm64-v8a") }
     }
 

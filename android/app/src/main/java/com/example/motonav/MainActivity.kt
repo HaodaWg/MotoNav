@@ -173,11 +173,14 @@ import kotlin.math.roundToInt
  *   v8.5.6 轨迹详情加「速度曲线」（已回放部分变粉）；轨迹列表按月分组小标题；骑行结束弹小结（数据 + 新解锁成就）；
  *         圆屏电量 ≤15% 且未充电时手机发系统通知；设置页「配置备份」导出 / 导入 JSON（不含 token）；
  *         新增 GitHub Actions：推 v* 标签自动打包并发布 Release（App 内「检查更新」直接升级）
+ *   v8.5.7 月度 / 年度骑行报告：统计页点柱状图的柱子或「查看报告」进入；核心数据、环比/同比、每日/每月柱状图、
+ *         单次最长（带缩略图）、最快瞬间、骑行习惯、周期内新解锁成就；可生成竖版海报分享
  */
-const val APP_VERSION = "v8.5.6"
+const val APP_VERSION = "v8.5.7"
 
 /** v8.5.5 「查看更新记录」浮窗用：每次版本的更新内容（新的在上面） */
 private val CHANGELOG: List<Pair<String, String>> = listOf(
+    "v8.5.7" to "新增月度 / 年度骑行报告：统计页点柱状图的柱子或「查看报告」进入，含核心数据、与上月/去年对比、每日/每月里程柱状图、单次最长（带轨迹缩略图）、最快瞬间、骑行习惯（常骑星期/时段/连续天数）、周期内新解锁成就，年度报告还有里程趣味换算；底部可生成竖版海报分享",
     "v8.5.6" to "轨迹详情新增加速度曲线（已回放部分变粉）；轨迹列表按月分组；骑行结束弹本次小结（里程/用时/均速/最高速）+ 新解锁成就提示；圆屏电量 ≤15% 且没在充电时手机发系统通知；设置页「配置备份」可导出/导入 JSON（key、语音、地图风格等，不含 token）；新增 GitHub Actions 自动发 Release（推 v8.5.6 标签即出安装包，App 内直接检查更新）",
     "v8.5.5" to "地图新增风格「午夜 GTA」：和 GTA5 白天一样的配色（深灰地面、浅灰道路、紫路线），白天黑夜都不变暗（需圆屏固件 v7.8.14）；App 更新新增「查看更新记录」浮窗，并收紧版本号和按钮之间的空隙；设置页「骑行记录」改成可折叠分组，展开后才显示自动记录开关",
     "v8.5.4" to "成就新增 8 个：累计 5000 / 10000 / 20000 / 50000 公里、单次 10 / 20 / 50 公里、最高时速 40 km/h（共 20 个徽章）",
@@ -759,7 +762,15 @@ class MainActivity : AppCompatActivity() {
 
     // ================= v8.5.2 骑行统计 + 成就 =================
 
-    private class Ach(val icon: String, val title: String, val desc: String, val unlocked: Boolean, val progress: String)
+    /** v8.5.7 柱状图一根柱子：标签 + 里程 + 对应的年/月/日（月 0-based；年报 month = -1） */
+    private class StatBucket(val label: String, val meters: Double, val year: Int, val month: Int, val day: Int)
+
+    /** v8.5.7 打开月度 / 年度骑行报告（month = -1 表示年报） */
+    private fun openReport(year: Int, month: Int) {
+        startActivity(Intent(this, RideReportActivity::class.java)
+            .putExtra(RideReportActivity.EXTRA_YEAR, year)
+            .putExtra(RideReportActivity.EXTRA_MONTH, month))
+    }
 
     private fun rebuildStats() {
         if (!::statsBox.isInitialized) return
@@ -770,7 +781,13 @@ class MainActivity : AppCompatActivity() {
         val totalM = list.sumOf { it.meters }
         val totalSec = list.sumOf { it.durationSec }
         val sumCard = card()
-        sumCard.addView(label("累计骑行", 15f, TEXT, bold = true))
+        val sumHead = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        sumHead.addView(label("累计骑行", 15f, TEXT, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        sumHead.addView(textLink("查看报告 ›") {                                      // v8.5.7 当前月骑行报告
+            val c = Calendar.getInstance()
+            openReport(c.get(Calendar.YEAR), c.get(Calendar.MONTH))
+        })
+        sumCard.addView(sumHead)
         sumCard.addView(label("${list.size} 次 · ${NavStyle.distText(totalM.roundToInt())} · ${NavStyle.durText(totalSec)}", 18f, CYAN, bold = true).apply {
             setPadding(0, dp(6), 0, 0)
         })
@@ -784,10 +801,11 @@ class MainActivity : AppCompatActivity() {
             rebuildStats()
         }, lpMatch(top = 10))
         val buckets = statBuckets(list)
-        val maxV = buckets.maxOfOrNull { it.second } ?: 0.0
+        val maxV = buckets.maxOfOrNull { it.meters } ?: 0.0
         val chartH = dp(110)
         val chart = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
-        for ((lab, v) in buckets) {
+        for (b in buckets) {
+            val v = b.meters
             val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
             col.addView(label(if (v > 0) "%.1f".format(v / 1000.0) else "", 9f, TEXT))
             val bh = if (maxV <= 0.0 || v <= 0.0) dp(2) else max(dp(4), (v / maxV * chartH).toInt())
@@ -795,7 +813,8 @@ class MainActivity : AppCompatActivity() {
             col.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, bh).apply {
                 leftMargin = dp(2); rightMargin = dp(2); topMargin = dp(2)
             })
-            col.addView(label(lab, 9f, SUB).apply { gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0) })
+            col.addView(label(b.label, 9f, SUB).apply { gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0) })
+            col.setOnClickListener { openReport(b.year, b.month) }   // v8.5.7 点柱子看那一期的骑行报告
             chart.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         chartCard.addView(chart, lpMatch(top = 12))
@@ -807,7 +826,7 @@ class MainActivity : AppCompatActivity() {
         statsBox.addView(wrapMargin(chartCard))
 
         // 成就
-        val ach = computeAchievements(list)
+        val ach = Achievements.compute(list)
         val achCard = card()
         achCard.addView(label("成就  ${ach.count { it.unlocked }}/${ach.size}", 15f, TEXT, bold = true))
         var row: LinearLayout? = null
@@ -831,9 +850,9 @@ class MainActivity : AppCompatActivity() {
         statsBox.addView(wrapMargin(achCard))
     }
 
-    /** 按当前统计周期（日 / 月 / 年）把里程分桶：返回 (标签, 米) 列表 */
-    private fun statBuckets(list: List<TrackSummary>): List<Pair<String, Double>> {
-        val out = ArrayList<Pair<String, Double>>()
+    /** 按当前统计周期（日 / 月 / 年）把里程分桶；每根柱子带年/月/日，点柱子打开对应的骑行报告 */
+    private fun statBuckets(list: List<TrackSummary>): List<StatBucket> {
+        val out = ArrayList<StatBucket>()
         val cal = Calendar.getInstance()
         fun startOfDay(ms: Long): Long {
             cal.timeInMillis = ms
@@ -850,7 +869,7 @@ class MainActivity : AppCompatActivity() {
                     val key = startOfDay(c.timeInMillis)
                     var m = 0.0
                     for (s in list) if (startOfDay(s.start) == key) m += s.meters
-                    out.add("${c.get(Calendar.DAY_OF_MONTH)}" to m)
+                    out.add(StatBucket("${c.get(Calendar.DAY_OF_MONTH)}", m, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)))
                 }
             }
             1 -> {   // 最近 12 个月（每月一根）
@@ -867,7 +886,7 @@ class MainActivity : AppCompatActivity() {
                         cal.timeInMillis = s.start
                         if (cal.get(Calendar.YEAR) == y && cal.get(Calendar.MONTH) == mo) m += s.meters
                     }
-                    out.add("${mo + 1}" to m)
+                    out.add(StatBucket("${mo + 1}", m, y, mo, 0))
                 }
             }
             else -> { // 按年
@@ -884,63 +903,11 @@ class MainActivity : AppCompatActivity() {
                         cal.timeInMillis = s.start
                         if (cal.get(Calendar.YEAR) == y) m += s.meters
                     }
-                    out.add("$y" to m)
+                    out.add(StatBucket("$y", m, y, -1, 0))
                 }
             }
         }
         return out
-    }
-
-    /** 根据全部骑行记录算成就 */
-    private fun computeAchievements(list: List<TrackSummary>): List<Ach> {
-        val count = list.size
-        val totalM = list.sumOf { it.meters }
-        val totalSec = list.sumOf { it.durationSec }.toLong()
-        val maxSingle = list.maxOfOrNull { it.meters } ?: 0.0
-        val maxKmh = list.maxOfOrNull { it.maxKmh.toDouble() } ?: 0.0
-        val cal = Calendar.getInstance()
-        val monthCnt = HashMap<Int, Int>()
-        val dayCnt = HashMap<Int, Int>()
-        for (s in list) {
-            cal.timeInMillis = s.start
-            val mk = cal.get(Calendar.YEAR) * 12 + cal.get(Calendar.MONTH)
-            monthCnt[mk] = (monthCnt[mk] ?: 0) + 1
-            cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0); cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
-            val dk = (cal.timeInMillis / 86400000L).toInt()
-            dayCnt[dk] = (dayCnt[dk] ?: 0) + 1
-        }
-        val maxMonth = monthCnt.values.maxOrNull() ?: 0
-        var streak = 0
-        var run = 0
-        var prev = Int.MIN_VALUE
-        for (d in dayCnt.keys.sorted()) {
-            run = if (d == prev + 1) run + 1 else 1
-            prev = d
-            if (run > streak) streak = run
-        }
-        fun km(m: Double) = "%.1f".format(m / 1000.0)
-        return listOf(
-            Ach("🚀", "初次出发", "完成第 1 次骑行", count >= 1, "$count/1 次"),
-            Ach("🌱", "短途热身", "累计 50 公里", totalM >= 50000, "${km(totalM)}/50"),
-            Ach("🏅", "百公里", "累计 100 公里", totalM >= 100000, "${km(totalM)}/100"),
-            Ach("🎖️", "五百公里", "累计 500 公里", totalM >= 500000, "${km(totalM)}/500"),
-            Ach("🏆", "千里马", "累计 1000 公里", totalM >= 1000000, "${km(totalM)}/1000"),
-            Ach("🏔️", "五千公里", "累计 5000 公里", totalM >= 5000000, "${km(totalM)}/5000"),
-            Ach("🌏", "万里长征", "累计 10000 公里", totalM >= 10000000, "${km(totalM)}/10000"),
-            Ach("💎", "两万公里", "累计 20000 公里", totalM >= 20000000, "${km(totalM)}/20000"),
-            Ach("👑", "五万公里", "累计 50000 公里", totalM >= 50000000, "${km(totalM)}/50000"),
-            Ach("🛵", "短途兜风", "单次骑行 10 公里", maxSingle >= 10000, "${km(maxSingle)}/10"),
-            Ach("🧭", "城际穿梭", "单次骑行 20 公里", maxSingle >= 20000, "${km(maxSingle)}/20"),
-            Ach("🗺️", "半日远征", "单次骑行 50 公里", maxSingle >= 50000, "${km(maxSingle)}/50"),
-            Ach("🛣️", "长途挑战", "单次骑行 100 公里", maxSingle >= 100000, "${km(maxSingle)}/100"),
-            Ach("🏍️", "小试速度", "最高时速 40 km/h", maxKmh >= 40, "${maxKmh.roundToInt()}/40"),
-            Ach("⚡", "破风", "最高时速 80 km/h", maxKmh >= 80, "${maxKmh.roundToInt()}/80"),
-            Ach("🔥", "极速", "最高时速 120 km/h", maxKmh >= 120, "${maxKmh.roundToInt()}/120"),
-            Ach("📅", "月度全勤", "单月骑行 30 次", maxMonth >= 30, "$maxMonth/30 次"),
-            Ach("📆", "一周不断", "连续 7 天骑行", streak >= 7, "$streak/7 天"),
-            Ach("⏱️", "十小时", "累计骑行 10 小时", totalSec >= 36000, "${totalSec / 60}/600 分"),
-            Ach("⏳", "百小时", "累计骑行 100 小时", totalSec >= 360000, "${totalSec / 3600}/100 时")
-        )
     }
 
     /** v8.5.6 骑行结束小结：本次里程/用时/均速/最高速 + 新解锁的成就 */
@@ -962,8 +929,8 @@ class MainActivity : AppCompatActivity() {
         box.addView(row)
         // 和保存前比一下，新解锁的成就
         val all = TrackStore.listSummaries(this)
-        val now = computeAchievements(all)
-        val old = computeAchievements(all.filter { it.id != id })
+        val now = Achievements.compute(all)
+        val old = Achievements.compute(all.filter { it.id != id })
         val newly = now.filterIndexed { i, a -> a.unlocked && i < old.size && !old[i].unlocked }
         if (newly.isNotEmpty()) {
             box.addView(label("🏅 新成就解锁", 14f, PINK, bold = true).apply { setPadding(0, dp(12), 0, dp(2)) })

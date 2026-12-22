@@ -76,6 +76,12 @@
             android:exported="false"
             android:screenOrientation="portrait"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|navigation" />
+        <!-- v8.5.7 月度 / 年度骑行报告（含分享海报） -->
+        <activity
+            android:name=".RideReportActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|navigation" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.tracks"
