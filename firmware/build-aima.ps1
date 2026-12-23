@@ -19,7 +19,7 @@ $taskArgs+=@('compile','--jobs',"$Jobs",'--libraries',$libs,
 if($LASTEXITCODE -ne 0){throw "Arduino build failed ($LASTEXITCODE)"}
 $taskDest=Join-Path $repoRoot 'dist/175/panel0'
 New-Item -ItemType Directory -Force $taskDest | Out-Null
-$taskName='MotoNav-Aima_1.75_v7.8.15-qweather_panel0'
+$taskName='MotoNav-Aima_1.75_v7.8.16-qweather_panel0'
 $taskApp=[IO.File]::ReadAllBytes((Join-Path $taskOutput 'MotoNav.ino.bin'))
 $taskMerged=[IO.File]::ReadAllBytes((Join-Path $taskOutput 'MotoNav.ino.merged.bin'))
 $taskLength=0x10000+$taskApp.Length

@@ -877,6 +877,7 @@ object NaviBridge {
     private var aimlessListener: Any? = null
     private val cruiseIdle = CruiseIdleTimer()
     private var lastCruiseAssertAt = 0L
+    private var lastClockSent = ""
 
     private val cruiseTick = object : Runnable {
         override fun run() {
@@ -893,6 +894,9 @@ object NaviBridge {
                 lastCruiseAssertAt = t
                 BleLink.send("#z,1")
             }
+            // v8.5.9 巡航时圆屏显示当前时间：分钟变化就发一次 "#TIME,HH:MM"
+            val hm = java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINA).format(java.util.Date())
+            if (hm != lastClockSent) { lastClockSent = hm; BleLink.send("#TIME,$hm") }
             trackCamera()
             if (facPts.values.removeAll { t - it.at > 20_000 }) pushCamMap()
             if (cruiseCamPts.isNotEmpty() && cruiseCamPts[0].at != 0L && t - cruiseCamPts[0].at > 20_000) { cruiseCamPts = emptyList(); pushCamMap() }
@@ -904,6 +908,7 @@ object NaviBridge {
     fun onLinkReady() {
         if (!cruising) return
         lastSpeedMsg = ""; lastCamMsg = ""; lastCamMapMsg = ""
+        lastClockSent = ""
         lastCruiseAssertAt = now()
         handler.removeCallbacks(cruiseReassert)
         handler.postDelayed(cruiseReassert, 600)
@@ -944,6 +949,7 @@ object NaviBridge {
         cruiseRaw = "巡航已开始，等高德发来数据…"
         lastInfo = "巡航中"
         lastCruiseAssertAt = now()
+        lastClockSent = ""
         BleLink.send("#z,1")
         handler.removeCallbacks(cruiseTick)
         handler.postDelayed(cruiseTick, 300)

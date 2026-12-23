@@ -230,7 +230,7 @@
 //   U,1                   v6.5 这台手机通过了配对验证（连上后发 3 次）
 //   V,电量,充电,USB,mV    v6.8 圆屏电池（电量 -1 = 没接电池）
 
-#define FW_VERSION "v7.8.15"
+#define FW_VERSION "v7.8.16"
 
 // 调试时想在串口监视器里看到每条收到的文字指令，把 0 改成 1
 #define DEBUG_SERIAL 0
@@ -353,6 +353,7 @@ int laneN = 0;                // 车道数，0 表示不显示
 // v3.1 小地图底部的行程信息（"#e,剩余米,到达时间HHMM,红绿灯数"）和前方红绿灯（"#g,距离"）
 bool tripOn = false;
 bool cruiseOn = false;        // v4.8 巡航模式（没有目的地，只显示地图、车速、电子眼、安全提示）
+String clockText = "";        // v8.5.9 巡航时显示的时间 "HH:MM"（手机发 "#TIME,HH:MM"）
 bool cleanOn = false;         // v4.9 清爽模式：地图照常，去掉红绿灯、电子眼、安全提示、测速牌和行程信息（"#w,1/0"）
 int tripRemainM = 0, tripEta = 0, tripLights = 0;
 // v7.3 路程进度
@@ -2064,6 +2065,7 @@ void drawRider(int f, int zph) {
     for (int k = 0; k <= zph; k++)
       printCentered("z", HA_PX0 + 88 + k * 13, HA_PY0 + 2 - k * 13, 2 + (k > 0 ? 1 : 0), k == zph ? C_CYAN : C_GREY);
   }
+  if (waitSt == WAIT_LOST && onWaitScreen) drawRedRing();   // v7.8.16 重画人影/车时把被清掉的外圈红环补回来
 }
 
 // 每 0.1 秒检查一次，样子变了才重画（函数名沿用 v3.6）
@@ -8145,8 +8147,9 @@ void drawMapLights(float cx, float cy, float sc, float cs, float sn) {
 
 // 转向箭头 + 距离（浮在底部）；离路口 150 米内变大，车道放在半透明深色底上
 void drawMapBadge() {
-  if (cruiseOn) {                                      // v4.8 巡航：底部只写个“巡航”标记
-    printOutlined("CRUISE", CX, 392, 2, C_CYAN);
+  if (cruiseOn) {                                      // v4.8 巡航：底部写“巡航”标记 + 时间
+    if (clockText.length()) printOutlined(String("CRUISE ") + clockText, CX, 392, 2, C_CYAN);
+    else printOutlined("CRUISE", CX, 392, 2, C_CYAN);
     return;
   }
   bool isS = navDir == "S";
@@ -8854,6 +8857,7 @@ void drawNavFrame() {
     drawStatus();
     drawSpeedBlock(over);
     printCentered("CRUISE", CX, 300, 4, C_CYAN);
+    if (clockText.length()) printCentered(clockText, CX, 352, 3, C_WHITE);   // v8.5.9 巡航显示当前时间
     drawRecStatus(false);
     needFlush = true;
     return;
@@ -9160,6 +9164,12 @@ void handleText(const String &m) {
     navDirty = true; return;
   }
   if (m.startsWith("#w,")) { cleanOn = m.substring(3).toInt() != 0; navDirty = true; return; }   // v4.9 清爽模式
+  if (m.startsWith("#TIME,")) {                          // v8.5.9 巡航显示时间 "#TIME,HH:MM"
+    String ck = m.substring(6);
+    if (ck.length() > 5) ck = ck.substring(0, 5);
+    if (ck != clockText) { clockText = ck; if (inNav && cruiseOn) navDirty = true; }
+    return;
+  }
   if (m.startsWith("#z,")) {                             // v4.8 巡航模式开关
     cruiseOn = m.substring(3).toInt() != 0;
     if (cruiseOn) { inNav = true; navDir = "S"; navDist = 0; ringActive = false; tripOn = false; laneN = 0; }

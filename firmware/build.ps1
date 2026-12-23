@@ -27,7 +27,7 @@ if($LASTEXITCODE -ne 0){throw "Arduino build failed ($LASTEXITCODE)"}
 $taskDest=Join-Path $taskRoot "dist/$Board/panel$PanelVariant"
 New-Item -ItemType Directory -Force $taskDest | Out-Null
 $taskLabel=if($Board -eq '175'){'1.75'}else{'1.85B'}
-$taskName="MotoNav_${taskLabel}_v7.8.15-qweather_panel$PanelVariant"
+$taskName="MotoNav_${taskLabel}_v7.8.16-qweather_panel$PanelVariant"
 $taskApp=[IO.File]::ReadAllBytes((Join-Path $taskOutput 'MotoNav.ino.bin'))
 $taskMerged=[IO.File]::ReadAllBytes((Join-Path $taskOutput 'MotoNav.ino.merged.bin'))
 $taskLength=0x10000+$taskApp.Length
