@@ -230,7 +230,7 @@
 //   U,1                   v6.5 这台手机通过了配对验证（连上后发 3 次）
 //   V,电量,充电,USB,mV    v6.8 圆屏电池（电量 -1 = 没接电池）
 
-#define FW_VERSION "v7.8.14-185B"
+#define FW_VERSION "v7.8.15-185B"
 
 // 调试时想在串口监视器里看到每条收到的文字指令，把 0 改成 1
 #define DEBUG_SERIAL 0
@@ -9190,7 +9190,8 @@ void loop() {
     shownConn = conn;
     if (conn) {
       lastRxMs = millis();
-      drawWaiting(WAIT_READY);
+      if (inNav) navDirty = true;                        // v8.5.8 已进入导航/巡航：不要被等待页盖掉
+      else drawWaiting(WAIT_READY);
     } else {
       bool wasNav = inNav;
       recOn = false; recSec = recMeters = 0; recEndAt = 0; recShown = false; recCacheValid = false;

@@ -876,6 +876,7 @@ object NaviBridge {
     private val facPts = LinkedHashMap<String, MapPt>()        // 道路安全提示（按位置合并，20 秒没更新就去掉）
     private var aimlessListener: Any? = null
     private val cruiseIdle = CruiseIdleTimer()
+    private var lastCruiseAssertAt = 0L
 
     private val cruiseTick = object : Runnable {
         override fun run() {
@@ -887,11 +888,36 @@ object NaviBridge {
                 cruiseRaw = lastInfo
                 return
             }
+            // v8.5.8 巡航期间每 10 秒重申一次巡航状态（圆屏重启/重连丢消息也能自己恢复）
+            if (t - lastCruiseAssertAt > 10_000L) {
+                lastCruiseAssertAt = t
+                BleLink.send("#z,1")
+            }
             trackCamera()
             if (facPts.values.removeAll { t - it.at > 20_000 }) pushCamMap()
             if (cruiseCamPts.isNotEmpty() && cruiseCamPts[0].at != 0L && t - cruiseCamPts[0].at > 20_000) { cruiseCamPts = emptyList(); pushCamMap() }
             handler.postDelayed(this, 300)
         }
+    }
+
+    /** v8.5.8 蓝牙重连完成（BleLink.resendAll）：圆屏可能重启过，重新声明巡航状态并补发车速/电子眼 */
+    fun onLinkReady() {
+        if (!cruising) return
+        lastSpeedMsg = ""; lastCamMsg = ""; lastCamMapMsg = ""
+        lastCruiseAssertAt = now()
+        handler.removeCallbacks(cruiseReassert)
+        handler.postDelayed(cruiseReassert, 600)
+    }
+
+    private val cruiseReassert = Runnable {
+        if (!cruising || !BleLink.isConnected) return@Runnable
+        lastCruiseAssertAt = now()
+        BleLink.send("#z,1")
+        val m = "#v,$speedKmhNow"
+        lastSpeedMsg = m
+        BleLink.send(m)
+        lastCamMapMsg = ""
+        pushCamMap()
     }
 
     /** 开始巡航（不设目的地）：返回 null = 成功，否则是出错原因 */
@@ -917,6 +943,7 @@ object NaviBridge {
         cruising = true
         cruiseRaw = "巡航已开始，等高德发来数据…"
         lastInfo = "巡航中"
+        lastCruiseAssertAt = now()
         BleLink.send("#z,1")
         handler.removeCallbacks(cruiseTick)
         handler.postDelayed(cruiseTick, 300)

@@ -452,6 +452,7 @@ object BleLink {
         MusicBridge.refresh(true)
         BootBrand.sync()
         MapFeeder.onLinkReady()            // v2.0 地图块和路线重发
+        NaviBridge.onLinkReady()           // v8.5.8 圆屏可能重启过：巡航状态要重新声明
     }
 
     private fun maxWrite(): Int = minOf(mtu - 3, MAX_WRITE)
@@ -594,7 +595,11 @@ object BleLink {
         } else {
             queue.addLast(Out(key, data))
         }
-        while (queue.size > 120) queue.removeFirst()
+        // v8.5.8 队列满了先丢最旧的图片片段，不丢状态文字（重连补发时图片多，不能把 #z 等状态挤掉）
+        while (queue.size > 120) {
+            val imgIdx = queue.indexOfFirst { it.key != null && it.key.startsWith("B") }
+            if (imgIdx >= 0) queue.removeAt(imgIdx) else queue.removeFirst()
+        }
     }
 
     /** 如果空闲，就发队列里的下一条 */
